@@ -161,6 +161,9 @@ class _CreateLevyScreenState extends ConsumerState<CreateLevyScreen> {
           _selectedType = ObligationType.monthlyDue;
         });
         ref.read(levyCreationProvider.notifier).reset();
+        if (context.mounted) {
+          Navigator.of(context).pop(true);
+        }
       } else if (next.error != null && next.error != previous.error) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

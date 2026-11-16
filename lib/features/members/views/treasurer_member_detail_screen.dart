@@ -310,13 +310,28 @@ class TreasurerMemberDetailScreen extends ConsumerWidget {
                               children: [
                                 Expanded(
                                   child: FilledButton.icon(
-                                    onPressed: () => _showSetOrAdjustDuesDialog(
-                                      context,
-                                      ref,
-                                      member,
-                                      currency,
-                                      owed,
-                                    ),
+                                    onPressed: () {
+                                      ObligationModel? existingDues;
+                                      for (final o in obligations) {
+                                        if (o.levyId.isEmpty &&
+                                            o.type ==
+                                                ObligationType.monthlyDue) {
+                                          existingDues = o;
+                                          break;
+                                        }
+                                      }
+                                      existingDues ??= obligations.length == 1
+                                          ? obligations.first
+                                          : null;
+                                      _showSetOrAdjustDuesDialog(
+                                        context,
+                                        ref,
+                                        member,
+                                        currency,
+                                        owed,
+                                        existingObligation: existingDues,
+                                      );
+                                    },
                                     icon: const Icon(Icons.currency_exchange, size: 18),
                                     label: Text(
                                       obligations.isEmpty
@@ -555,16 +570,31 @@ class TreasurerMemberDetailScreen extends ConsumerWidget {
     WidgetRef ref,
     MemberModel member,
     NumberFormat currency,
-    double currentOwed,
-  ) {
+    double currentOwed, {
+    ObligationModel? existingObligation,
+  }) {
     final titleController = TextEditingController(
-      text: currentOwed == 0 ? 'Onboarding Dues & Levies' : 'Dues Adjustment',
+      text: existingObligation != null
+          ? existingObligation.title
+          : (currentOwed == 0 ? 'Onboarding Dues & Levies' : 'Dues Adjustment'),
     );
-    final amountController = TextEditingController();
-    final paidController = TextEditingController(text: '0');
-    final notesController = TextEditingController();
-    DateTime dueDate = DateTime.now().add(const Duration(days: 30));
-    ObligationType selectedType = ObligationType.monthlyDue;
+    final amountController = TextEditingController(
+      text: existingObligation != null && existingObligation.amount > 0
+          ? existingObligation.amount.toStringAsFixed(0)
+          : '',
+    );
+    final paidController = TextEditingController(
+      text: existingObligation != null && existingObligation.paidAmount > 0
+          ? existingObligation.paidAmount.toStringAsFixed(0)
+          : '0',
+    );
+    final notesController = TextEditingController(
+      text: existingObligation?.description ?? '',
+    );
+    DateTime dueDate = existingObligation?.dueDate ??
+        DateTime.now().add(const Duration(days: 30));
+    ObligationType selectedType =
+        existingObligation?.type ?? ObligationType.monthlyDue;
 
     showModalBottomSheet(
       context: context,
@@ -625,9 +655,11 @@ class TreasurerMemberDetailScreen extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                currentOwed == 0
-                                    ? 'Set Dues: ${member.fullName}'
-                                    : 'Update Dues: ${member.fullName}',
+                                existingObligation != null
+                                    ? 'Update Dues: ${member.fullName}'
+                                    : (currentOwed == 0
+                                        ? 'Set Dues: ${member.fullName}'
+                                        : 'Add Dues: ${member.fullName}'),
                                 style: const TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.bold,
@@ -808,40 +840,71 @@ class TreasurerMemberDetailScreen extends ConsumerWidget {
                                   final targetId = member.userId.isNotEmpty
                                       ? member.userId
                                       : member.id;
-                                  final newObligation = ObligationModel(
-                                    id: '',
-                                    organizationId: ref
-                                            .read(authProvider)
-                                            .valueOrNull
-                                            ?.organizationId ??
-                                        '',
-                                    memberId: targetId,
-                                    levyId: '',
-                                    type: selectedType,
-                                    title: titleController.text.trim().isEmpty
-                                        ? 'Member Dues'
-                                        : titleController.text.trim(),
-                                    description:
-                                        notesController.text.trim().isNotEmpty
-                                            ? notesController.text.trim()
-                                            : 'Assigned by Financial Secretary',
-                                    amount: amount,
-                                    paidAmount: paid,
-                                    outstandingBalance: (amount - paid).clamp(
-                                      0.0,
-                                      double.infinity,
-                                    ),
-                                    status: status,
-                                    dueDate: dueDate,
-                                    createdAt: DateTime.now(),
-                                    settledAt: status == ObligationStatus.paid
-                                        ? DateTime.now()
-                                        : null,
-                                  );
 
-                                  await ref
-                                      .read(obligationRepositoryProvider)
-                                      .createObligation(newObligation);
+                                  if (existingObligation != null) {
+                                    final updated = existingObligation.copyWith(
+                                      title: titleController.text.trim().isEmpty
+                                          ? existingObligation.title
+                                          : titleController.text.trim(),
+                                      description: notesController.text
+                                              .trim()
+                                              .isNotEmpty
+                                          ? notesController.text.trim()
+                                          : existingObligation.description,
+                                      amount: amount,
+                                      paidAmount: paid,
+                                      outstandingBalance: (amount - paid).clamp(
+                                        0.0,
+                                        double.infinity,
+                                      ),
+                                      status: status,
+                                      dueDate: dueDate,
+                                      type: selectedType,
+                                      settledAt: status == ObligationStatus.paid
+                                          ? DateTime.now()
+                                          : null,
+                                    );
+
+                                    await ref
+                                        .read(obligationRepositoryProvider)
+                                        .updateObligation(updated);
+                                  } else {
+                                    final newObligation = ObligationModel(
+                                      id: '',
+                                      organizationId: ref
+                                              .read(authProvider)
+                                              .valueOrNull
+                                              ?.organizationId ??
+                                          '',
+                                      memberId: targetId,
+                                      levyId: '',
+                                      type: selectedType,
+                                      title: titleController.text.trim().isEmpty
+                                          ? 'Member Dues'
+                                          : titleController.text.trim(),
+                                      description: notesController.text
+                                              .trim()
+                                              .isNotEmpty
+                                          ? notesController.text.trim()
+                                          : 'Assigned by Financial Secretary',
+                                      amount: amount,
+                                      paidAmount: paid,
+                                      outstandingBalance: (amount - paid).clamp(
+                                        0.0,
+                                        double.infinity,
+                                      ),
+                                      status: status,
+                                      dueDate: dueDate,
+                                      createdAt: DateTime.now(),
+                                      settledAt: status == ObligationStatus.paid
+                                          ? DateTime.now()
+                                          : null,
+                                    );
+
+                                    await ref
+                                        .read(obligationRepositoryProvider)
+                                        .createObligation(newObligation);
+                                  }
 
                                   ref.invalidate(
                                     memberObligationsProvider(targetId),
@@ -856,7 +919,7 @@ class TreasurerMemberDetailScreen extends ConsumerWidget {
                                     ScaffoldMessenger.of(context).showSnackBar(
                                       SnackBar(
                                         content: Text(
-                                          'Dues of ${currency.format(amount - paid)} assigned to ${member.fullName}. Reflected on member dashboard.',
+                                          'Dues of ${currency.format(amount - paid)} saved for ${member.fullName}. Reflected on member dashboard.',
                                         ),
                                         backgroundColor: Colors.green,
                                       ),

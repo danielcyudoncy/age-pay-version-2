@@ -469,10 +469,12 @@ class ObligationRepository {
     }
 
     // 3. Source B: Restrict to universal recurring organization dues (monthlyDue) only
-    // Do not clone ad-hoc or individual obligations from other members
+    // Do not clone ad-hoc or individual obligations from other members (levyId must not be empty)
     final groupedOther = <String, List<ObligationModel>>{};
     for (final o in allObligations) {
       if (o.type != ObligationType.monthlyDue) continue;
+      // Ad-hoc/individual member obligations have no levyId and MUST NOT be cloned as universal templates!
+      if (o.levyId.isEmpty) continue;
       if (resolvedOrgId != null &&
           resolvedOrgId.isNotEmpty &&
           o.organizationId.isNotEmpty &&

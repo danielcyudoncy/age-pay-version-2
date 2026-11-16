@@ -127,12 +127,16 @@ final financialSecretaryDashboardProvider =
           for (final o in e.value) {
             final key = o.levyId.isNotEmpty
                 ? 'levy_${o.levyId}'
-                : 'title_${o.type.name}_${o.title.trim().toLowerCase()}';
+                : (o.type == ObligationType.monthlyDue
+                    ? 'adhoc_monthlyDue'
+                    : 'title_${o.type.name}_${o.title.trim().toLowerCase()}');
             if (!deduplicated.containsKey(key)) {
               deduplicated[key] = o;
             } else {
               final existing = deduplicated[key]!;
-              if (o.paidAmount > existing.paidAmount) {
+              if (o.paidAmount > existing.paidAmount ||
+                  (o.paidAmount == existing.paidAmount &&
+                      o.createdAt.isAfter(existing.createdAt))) {
                 deduplicated[key] = o;
               }
             }
