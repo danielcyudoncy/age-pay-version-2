@@ -799,9 +799,11 @@ National account holders (National President, National Secretary, National Treas
 * **Write Action Interception**: Actions that generate new obligations or alter balances (creating levies, recording payments, broadcasting announcements) are gracefully intercepted with `ReadOnlyLicenseDialog`, prompting executives to renew their license with direct navigation to the payment screen.
 * Regular members browsing their dashboard see a clear, informative notice that new levies/payments are paused pending executive license renewal.
 
-### 5. Verification Exemption (Unblocking Operations)
-* When an executive submits bank transfer proof for license renewal, the organization's status updates to `subscriptionStatus: 'pending_verification'`.
+### 5. Verification Exemption (Unblocking Operations) & Activation Workflow
+* When an executive submits bank transfer proof for license renewal, the organization's status updates to `subscriptionStatus: 'pending_verification'`, an immutable `license_payments` audit record is appended, and a real-time `license_payment` notification is sent to the Platform SuperAdmin.
 * **Zero Operational Disruption**: While pending SuperAdmin review, the organization is immediately unblocked from Read-Only restrictions (`isReadOnly == false`), allowing community activities to continue smoothly.
+* **SuperAdmin Review & Activation**: The SuperAdmin receives an alert banner on the Admin Console, in-app notification routing, and a dedicated **License Renewals** tab in the Payment Ledger. Approving activates `subscriptionTier: 'pro'`, sets `subscriptionStatus: 'active'`, extends `subscriptionExpiresAt` by 365 days, updates the `license_payments` audit record, and notifies organization executives. Rejecting records the `licenseRejectionReason`, notifies executives, and surfaces the reason directly in the license banner and renewal screen for re-submission.
+* **Role & Security Enforcement**: Only organization executives may submit license renewal proofs, and Firestore security rules restrict license activation, expiry updates, and rejection states exclusively to the Platform SuperAdmin.
 
 ---
 

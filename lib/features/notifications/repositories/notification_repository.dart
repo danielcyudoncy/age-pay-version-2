@@ -85,12 +85,13 @@ class NotificationRepository {
       return notifsStream;
     }
 
-    // Combine notifications collection stream with users collection stream
+    // Combine notifications collection stream with users collection stream (and pending license orgs for SuperAdmin)
     final StreamController<List<NotificationModel>> controller =
         StreamController<List<NotificationModel>>.broadcast();
 
     List<NotificationModel> latestNotifs = [];
     List<NotificationModel> latestPending = [];
+    List<NotificationModel> latestPendingLicenses = [];
 
     void emitMerged() {
       final Map<String, NotificationModel> map = {};
@@ -104,6 +105,15 @@ class NotificationRepository {
           map[n.id] = n;
         }
       }
+      for (final n in latestPendingLicenses) {
+        final alreadyInMap = map.values.any((item) =>
+            item.payload == n.payload &&
+            item.type == 'license_payment' &&
+            !item.read);
+        if (!alreadyInMap) {
+          map[n.id] = n;
+        }
+      }
       final list = map.values.toList()
         ..sort((a, b) => b.receivedAt.compareTo(a.receivedAt));
       if (!controller.isClosed) {
@@ -113,6 +123,7 @@ class NotificationRepository {
 
     StreamSubscription? notifSub;
     StreamSubscription? usersSub;
+    StreamSubscription? orgsSub;
 
     controller.onListen = () {
       notifSub = notifsStream.listen(
@@ -187,11 +198,63 @@ class NotificationRepository {
           log('Error on usersStream: $err');
         },
       );
+
+      if (role == UserRole.superAdmin) {
+        orgsSub = _fs
+            .collection('organizations')
+            .where('subscriptionStatus', isEqualTo: 'pending_verification')
+            .snapshots()
+            .listen(
+          (snap) {
+            final licenseNotifs = <NotificationModel>[];
+            for (final doc in snap.docs) {
+              final data = doc.data();
+              final orgName = data['name'] as String? ?? 'Organisation';
+              final refCode =
+                  data['licensePaymentReference'] as String? ?? 'Pending slip';
+              final bank = data['licensePaymentBank'] as String? ?? '';
+              final amount = (data['licensePaymentAmount'] as num?)?.toDouble();
+              final rawDate = data['licenseSubmittedAt'] ?? data['updatedAt'];
+              final DateTime submittedAt;
+              if (rawDate is Timestamp) {
+                submittedAt = rawDate.toDate();
+              } else if (rawDate is String) {
+                submittedAt = DateTime.tryParse(rawDate) ?? DateTime.now();
+              } else {
+                submittedAt = DateTime.now();
+              }
+              final amountLabel =
+                  amount != null ? '₦${amount.toStringAsFixed(0)} ' : '';
+              final bankLabel = bank.isNotEmpty ? '$bank • ' : '';
+              licenseNotifs.add(
+                NotificationModel(
+                  id: 'pending_license_${doc.id}',
+                  title: 'License Payment Submitted: $orgName',
+                  body:
+                      '$orgName submitted ${amountLabel}annual license payment proof (${bankLabel}Ref: $refCode). Tap to review & activate.',
+                  type: 'license_payment',
+                  payload: doc.id,
+                  targetRole: 'superAdmin',
+                  organizationId: doc.id,
+                  receivedAt: submittedAt,
+                  read: false,
+                ),
+              );
+            }
+            latestPendingLicenses = licenseNotifs;
+            emitMerged();
+          },
+          onError: (err) {
+            log('Error on pending licenses stream: $err');
+          },
+        );
+      }
     };
 
     controller.onCancel = () {
       notifSub?.cancel();
       usersSub?.cancel();
+      orgsSub?.cancel();
     };
 
       return controller.stream;
@@ -252,6 +315,9 @@ class NotificationRepository {
         return false;
       }
       if (role != null) {
+        if (target == 'superadmin' && role != UserRole.superAdmin) {
+          return false;
+        }
         if (target == 'president' &&
             role != UserRole.president &&
             role != UserRole.vicePresident &&

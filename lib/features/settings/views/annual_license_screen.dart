@@ -10,12 +10,15 @@ import 'package:intl/intl.dart';
 
 import '../../../core/constants/enums.dart';
 import '../../admin/controllers/admin_provider.dart';
+import '../../admin/models/license_payment_model.dart';
 import '../../admin/models/organization_model.dart';
 import '../../admin/models/system_settings_model.dart';
 import '../../auth/controllers/auth_provider.dart';
 
 class AnnualLicenseScreen extends ConsumerStatefulWidget {
-  const AnnualLicenseScreen({super.key});
+  final String? organizationId;
+
+  const AnnualLicenseScreen({super.key, this.organizationId});
 
   @override
   ConsumerState<AnnualLicenseScreen> createState() =>
@@ -32,6 +35,8 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
   String? _uploadedImageUrl;
   bool _isUploading = false;
   bool _isSubmitting = false;
+  bool _userEditedAmount = false;
+  bool _amountInitializedFromLive = false;
 
   @override
   void dispose() {
@@ -181,11 +186,16 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
             bankName: _bankNameController.text.trim(),
             amount: fee,
             submittedBy: submittedBy,
+            organizationName: org.name,
+            createdByUid: authUser?.uid,
           );
 
       ref.invalidate(organizationsStreamProvider);
       ref.invalidate(organizationsFutureProvider);
       ref.invalidate(currentOrganizationProvider);
+      ref.invalidate(organizationByIdStreamProvider(org.id));
+      ref.invalidate(orgLicensePaymentsStreamProvider(org.id));
+      ref.invalidate(allLicensePaymentsStreamProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -228,6 +238,9 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
       ref.invalidate(organizationsStreamProvider);
       ref.invalidate(organizationsFutureProvider);
       ref.invalidate(currentOrganizationProvider);
+      ref.invalidate(organizationByIdStreamProvider(org.id));
+      ref.invalidate(orgLicensePaymentsStreamProvider(org.id));
+      ref.invalidate(allLicensePaymentsStreamProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -329,6 +342,9 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
       ref.invalidate(organizationsStreamProvider);
       ref.invalidate(organizationsFutureProvider);
       ref.invalidate(currentOrganizationProvider);
+      ref.invalidate(organizationByIdStreamProvider(org.id));
+      ref.invalidate(orgLicensePaymentsStreamProvider(org.id));
+      ref.invalidate(allLicensePaymentsStreamProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -357,13 +373,18 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final orgAsync = ref.watch(currentOrganizationProvider);
+    final targetOrgId = widget.organizationId;
+    final orgAsync = (targetOrgId != null && targetOrgId.isNotEmpty)
+        ? ref.watch(organizationByIdStreamProvider(targetOrgId))
+        : ref.watch(currentOrganizationProvider);
     final systemSettingsAsync = ref.watch(systemSettingsStreamProvider);
     final authUser = ref.watch(authProvider).valueOrNull;
 
     final isSuperAdmin = authUser != null &&
         (authUser.role == UserRole.superAdmin ||
             authUser.email.toLowerCase().trim() == 'danielcyudoncy@gmail.com');
+    final canSubmitPayment = isSuperAdmin ||
+        (authUser != null && authUser.role.isExecutive);
 
     final currencyFormatter = NumberFormat.currency(
       symbol: '₦',
@@ -382,12 +403,21 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
             return const Center(child: Text('Organisation not found'));
           }
 
-          final systemSettings = systemSettingsAsync.valueOrNull ??
-              SystemSettingsModel.defaults();
+          final liveSettings = systemSettingsAsync.valueOrNull;
+          final systemSettings =
+              liveSettings ?? SystemSettingsModel.defaults();
+          final historyAsync = ref.watch(orgLicensePaymentsStreamProvider(org.id));
 
-          if (_amountController.text.isEmpty) {
-            _amountController.text =
-                systemSettings.annualLicenseFee.toStringAsFixed(0);
+          if (!_userEditedAmount && !_amountInitializedFromLive) {
+            if (liveSettings != null) {
+              _amountController.text =
+                  liveSettings.annualLicenseFee.toStringAsFixed(0);
+              _amountInitializedFromLive = true;
+            } else if (systemSettingsAsync.hasError &&
+                _amountController.text.isEmpty) {
+              _amountController.text =
+                  systemSettings.annualLicenseFee.toStringAsFixed(0);
+            }
           }
 
           final hasSubmittedProof =
@@ -402,10 +432,16 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
             ),
             children: [
               _buildLicenseStatusBanner(context, org),
+              if (org.isLicenseRejected) ...[
+                const SizedBox(height: 12),
+                _buildRejectionNoticeCard(context, org),
+              ],
               const SizedBox(height: 16),
 
-              // SuperAdmin Review Section (Shown if user is SuperAdmin and a proof is submitted)
-              if (isSuperAdmin && hasSubmittedProof) ...[
+              // SuperAdmin Review Section (only when payment proof is awaiting verification)
+              if (isSuperAdmin &&
+                  org.isLicensePendingVerification &&
+                  hasSubmittedProof) ...[
                 _buildSuperAdminReviewCard(
                   context,
                   org,
@@ -422,8 +458,11 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
               ),
               const SizedBox(height: 16),
 
-              // If SuperAdmin, collapse the manual submission form so it doesn't get in the way
-              if (isSuperAdmin && hasSubmittedProof)
+              if (!canSubmitPayment)
+                _buildMemberReadOnlyNotice(context)
+              else if (isSuperAdmin &&
+                  org.isLicensePendingVerification &&
+                  hasSubmittedProof)
                 Card(
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -459,6 +498,20 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
                 )
               else
                 _buildRenewalProofForm(context, org, systemSettings),
+
+              historyAsync.maybeWhen(
+                data: (history) => history.isNotEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: _buildPaymentHistoryCard(
+                          context,
+                          history,
+                          currencyFormatter,
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+                orElse: () => const SizedBox.shrink(),
+              ),
             ],
           );
         },
@@ -582,7 +635,7 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
     final theme = Theme.of(context);
     final amountText = org.licensePaymentAmount != null
         ? currencyFormatter.format(org.licensePaymentAmount)
-        : currencyFormatter.format(systemSettings.annualLicenseFee);
+        : 'Not specified';
     final reference = org.licensePaymentReference?.isNotEmpty == true
         ? org.licensePaymentReference!
         : 'Not provided';
@@ -1263,6 +1316,7 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
               TextFormField(
                 controller: _amountController,
                 keyboardType: TextInputType.number,
+                onChanged: (_) => _userEditedAmount = true,
                 decoration: InputDecoration(
                   labelText: 'Amount Transferred',
                   prefixText: '₦ ',
@@ -1476,6 +1530,201 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRejectionNoticeCard(
+    BuildContext context,
+    OrganizationModel org,
+  ) {
+    final theme = Theme.of(context);
+    final reason = org.licenseRejectionReason?.isNotEmpty == true
+        ? org.licenseRejectionReason!
+        : 'Payment proof could not be verified.';
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppTheme.statusBg(context, Colors.red),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: AppTheme.statusColor(context, Colors.red).withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.report_problem_rounded,
+            color: AppTheme.statusColor(context, Colors.red),
+            size: 20,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Previous Payment Proof Rejected',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    color: AppTheme.statusColor(context, Colors.red),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Reason: $reason',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: AppTheme.onSurface(context),
+                    height: 1.35,
+                  ),
+                ),
+                if (org.licenseRejectedAt != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Reviewed ${DateFormat('MMM dd, yyyy • hh:mm a').format(org.licenseRejectedAt!)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMemberReadOnlyNotice(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Icon(
+              Icons.admin_panel_settings_outlined,
+              color: theme.colorScheme.primary,
+              size: 24,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Only organisation executives (President, Treasurer, Financial Secretary, or Secretary) can submit annual software license renewal proofs. Please contact your branch executives if renewal is due.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPaymentHistoryCard(
+    BuildContext context,
+    List<LicensePaymentModel> history,
+    NumberFormat currencyFormatter,
+  ) {
+    final theme = Theme.of(context);
+    return Card(
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'License Payment History',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...history.map((item) {
+              final (color, label) = switch (item.status) {
+                'approved' => (
+                    AppTheme.statusColor(context, Colors.green),
+                    'Approved',
+                  ),
+                'rejected' => (
+                    AppTheme.statusColor(context, Colors.red),
+                    'Rejected',
+                  ),
+                _ => (
+                    AppTheme.statusColor(context, Colors.amber),
+                    'Pending',
+                  ),
+              };
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Icon(Icons.receipt_long_outlined, size: 18, color: color),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${currencyFormatter.format(item.amount)} • ${item.bankName}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                          ),
+                          Text(
+                            'Ref: ${item.reference} • ${DateFormat('MMM dd, yyyy').format(item.createdAt)}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                          color: color,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
         ),
       ),
     );

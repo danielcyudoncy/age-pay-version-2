@@ -1,5 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
+import '../models/license_payment_model.dart';
 import '../models/organization_model.dart';
 
 class OrganizationRepository {
@@ -219,17 +221,78 @@ class OrganizationRepository {
     required String bankName,
     required double amount,
     required String submittedBy,
+    String? organizationName,
+    String? createdByUid,
   }) async {
-    await _collection.doc(organizationId).update({
+    final now = DateTime.now();
+    String resolvedOrgName = organizationName?.trim() ?? '';
+    if (resolvedOrgName.isEmpty) {
+      try {
+        final orgDoc = await _collection.doc(organizationId).get();
+        if (orgDoc.exists && orgDoc.data() != null) {
+          resolvedOrgName =
+              (orgDoc.data() as Map<String, dynamic>)['name'] as String? ??
+                  'Organisation';
+        }
+      } catch (_) {}
+    }
+    if (resolvedOrgName.isEmpty) {
+      resolvedOrgName = 'Organisation';
+    }
+
+    final uid =
+        createdByUid ?? FirebaseAuth.instance.currentUser?.uid ?? submittedBy;
+    final batch = _firestore.batch();
+
+    // 1. Update organization document license proof & pending state
+    batch.update(_collection.doc(organizationId), {
       'subscriptionStatus': 'pending_verification',
       'licenseProofUrl': proofUrl,
       'licensePaymentReference': reference,
       'licensePaymentBank': bankName,
       'licensePaymentAmount': amount,
-      'licenseSubmittedAt': Timestamp.fromDate(DateTime.now()),
+      'licenseSubmittedAt': Timestamp.fromDate(now),
       'licenseSubmittedBy': submittedBy,
-      'updatedAt': Timestamp.fromDate(DateTime.now()),
+      'licenseRejectionReason': FieldValue.delete(),
+      'updatedAt': Timestamp.fromDate(now),
     });
+
+    // 2. Append an immutable audit record in license_payments collection
+    final paymentDoc = _firestore.collection('license_payments').doc();
+    batch.set(paymentDoc, {
+      'id': paymentDoc.id,
+      'organizationId': organizationId,
+      'organizationName': resolvedOrgName,
+      'amount': amount,
+      'bankName': bankName,
+      'reference': reference,
+      'proofUrl': proofUrl,
+      'status': 'pending',
+      'submittedBy': submittedBy,
+      'createdBy': uid,
+      'createdAt': Timestamp.fromDate(now),
+      'updatedAt': Timestamp.fromDate(now),
+    });
+
+    // 3. Notify SuperAdmin immediately in real time
+    final formattedAmount =
+        NumberFormat.currency(symbol: '₦', decimalDigits: 0).format(amount);
+    final notifDoc = _firestore.collection('notifications').doc();
+    batch.set(notifDoc, {
+      'id': notifDoc.id,
+      'organizationId': organizationId,
+      'title': 'License Payment Submitted: $resolvedOrgName',
+      'body':
+          '$resolvedOrgName submitted a $formattedAmount annual license transfer proof ($bankName • Ref: $reference). Tap to review & activate.',
+      'type': 'license_payment',
+      'payload': organizationId,
+      'targetRole': 'superAdmin',
+      'read': false,
+      'receivedAt': Timestamp.fromDate(now),
+      'createdAt': Timestamp.fromDate(now),
+    });
+
+    await batch.commit();
   }
 
   Future<void> approveLicenseRenewal(
@@ -238,29 +301,73 @@ class OrganizationRepository {
     int days = 365,
     String tier = 'pro',
   }) async {
+    final now = DateTime.now();
     final doc = await _collection.doc(organizationId).get();
-    DateTime currentExpiry = DateTime.now();
+    DateTime currentExpiry = now;
+    String orgName = 'Your organisation';
     if (doc.exists && doc.data() != null) {
       final data = doc.data() as Map<String, dynamic>;
+      orgName = (data['name'] as String?)?.isNotEmpty == true
+          ? data['name'] as String
+          : orgName;
       if (data['subscriptionExpiresAt'] != null) {
         final parsed = (data['subscriptionExpiresAt'] as Timestamp).toDate();
-        if (parsed.isAfter(DateTime.now())) {
+        if (parsed.isAfter(now)) {
           currentExpiry = parsed;
         }
       }
     }
 
     final newExpiry = currentExpiry.add(Duration(days: days));
+    final batch = _firestore.batch();
 
-    await _collection.doc(organizationId).update({
+    batch.update(_collection.doc(organizationId), {
       'subscriptionTier': tier,
       'subscriptionStatus': 'active',
       'isTrial': false,
       'subscriptionExpiresAt': Timestamp.fromDate(newExpiry),
       'licenseVerifiedBy': approvedBy,
-      'licenseApprovedAt': Timestamp.fromDate(DateTime.now()),
-      'updatedAt': Timestamp.fromDate(DateTime.now()),
+      'licenseApprovedAt': Timestamp.fromDate(now),
+      'licenseRejectionReason': FieldValue.delete(),
+      'updatedAt': Timestamp.fromDate(now),
     });
+
+    // Update any pending license_payments audit records for this organization
+    try {
+      final pendingSnaps = await _firestore
+          .collection('license_payments')
+          .where('organizationId', isEqualTo: organizationId)
+          .where('status', isEqualTo: 'pending')
+          .get();
+      for (final pDoc in pendingSnaps.docs) {
+        batch.update(pDoc.reference, {
+          'status': 'approved',
+          'verifiedBy': approvedBy,
+          'verifiedAt': Timestamp.fromDate(now),
+          'newExpiresAt': Timestamp.fromDate(newExpiry),
+          'updatedAt': Timestamp.fromDate(now),
+        });
+      }
+    } catch (_) {}
+
+    // Notify organization executives that their license has been activated
+    final expiryText = DateFormat('MMM dd, yyyy').format(newExpiry);
+    final notifDoc = _firestore.collection('notifications').doc();
+    batch.set(notifDoc, {
+      'id': notifDoc.id,
+      'organizationId': organizationId,
+      'title': 'Annual License Activated!',
+      'body':
+          '$orgName annual software license has been verified and unlocked for $days days (valid until $expiryText).',
+      'type': 'license_approved',
+      'payload': organizationId,
+      'targetRole': 'executives',
+      'read': false,
+      'receivedAt': Timestamp.fromDate(now),
+      'createdAt': Timestamp.fromDate(now),
+    });
+
+    await batch.commit();
   }
 
   Future<void> rejectLicenseRenewal(
@@ -268,12 +375,104 @@ class OrganizationRepository {
     required String rejectedBy,
     String? reason,
   }) async {
-    await _collection.doc(organizationId).update({
+    final now = DateTime.now();
+    final effectiveReason = (reason != null && reason.trim().isNotEmpty)
+        ? reason.trim()
+        : 'Payment proof could not be verified';
+
+    String orgName = 'Your organisation';
+    try {
+      final doc = await _collection.doc(organizationId).get();
+      if (doc.exists && doc.data() != null) {
+        final data = doc.data() as Map<String, dynamic>;
+        orgName = (data['name'] as String?)?.isNotEmpty == true
+            ? data['name'] as String
+            : orgName;
+      }
+    } catch (_) {}
+
+    final batch = _firestore.batch();
+
+    batch.update(_collection.doc(organizationId), {
       'subscriptionStatus': 'expired',
-      'licenseRejectionReason': reason ?? 'Payment proof could not be verified',
+      'licenseRejectionReason': effectiveReason,
       'licenseRejectedBy': rejectedBy,
-      'licenseRejectedAt': Timestamp.fromDate(DateTime.now()),
-      'updatedAt': Timestamp.fromDate(DateTime.now()),
+      'licenseRejectedAt': Timestamp.fromDate(now),
+      'updatedAt': Timestamp.fromDate(now),
     });
+
+    // Mark pending license_payments audit records as rejected
+    try {
+      final pendingSnaps = await _firestore
+          .collection('license_payments')
+          .where('organizationId', isEqualTo: organizationId)
+          .where('status', isEqualTo: 'pending')
+          .get();
+      for (final pDoc in pendingSnaps.docs) {
+        batch.update(pDoc.reference, {
+          'status': 'rejected',
+          'verifiedBy': rejectedBy,
+          'rejectionReason': effectiveReason,
+          'verifiedAt': Timestamp.fromDate(now),
+          'updatedAt': Timestamp.fromDate(now),
+        });
+      }
+    } catch (_) {}
+
+    // Notify organization executives with the rejection reason
+    final notifDoc = _firestore.collection('notifications').doc();
+    batch.set(notifDoc, {
+      'id': notifDoc.id,
+      'organizationId': organizationId,
+      'title': 'License Payment Proof Rejected',
+      'body':
+          '$orgName renewal proof was rejected: $effectiveReason. Please upload a valid transfer slip.',
+      'type': 'license_rejected',
+      'payload': organizationId,
+      'targetRole': 'executives',
+      'read': false,
+      'receivedAt': Timestamp.fromDate(now),
+      'createdAt': Timestamp.fromDate(now),
+    });
+
+    await batch.commit();
+  }
+
+  /// Streams all license payment submissions across organizations (for SuperAdmin ledger).
+  Stream<List<LicensePaymentModel>> streamAllLicensePayments() {
+    if (FirebaseAuth.instance.currentUser == null) {
+      return const Stream.empty();
+    }
+    return _firestore
+        .collection('license_payments')
+        .orderBy('createdAt', descending: true)
+        .snapshots()
+        .map(
+          (snap) => snap.docs
+              .map((doc) => LicensePaymentModel.fromFirestore(doc))
+              .toList(),
+        )
+        .handleError((_) => <LicensePaymentModel>[]);
+  }
+
+  /// Streams license payment history for a single organization.
+  Stream<List<LicensePaymentModel>> streamOrganizationLicensePayments(
+    String organizationId,
+  ) {
+    if (FirebaseAuth.instance.currentUser == null || organizationId.isEmpty) {
+      return const Stream.empty();
+    }
+    return _firestore
+        .collection('license_payments')
+        .where('organizationId', isEqualTo: organizationId)
+        .snapshots()
+        .map((snap) {
+          final list = snap.docs
+              .map((doc) => LicensePaymentModel.fromFirestore(doc))
+              .toList();
+          list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return list;
+        })
+        .handleError((_) => <LicensePaymentModel>[]);
   }
 }

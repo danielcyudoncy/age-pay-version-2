@@ -141,10 +141,49 @@ Example
   "licensePaymentBank": "First Bank of Nigeria",
   "licensePaymentAmount": 35000,
   "licenseSubmittedAt": "Timestamp",
+  "licenseSubmittedBy": "Executive email",
   "licenseVerifiedBy": "SuperAdmin email",
+  "licenseApprovedAt": "Timestamp",
+  "licenseRejectionReason": "",
+  "licenseRejectedBy": "SuperAdmin email",
+  "licenseRejectedAt": "Timestamp",
   "memberCount": 0,
   "createdAt": "",
   "updatedAt": ""
+}
+```
+
+---
+
+## License Payments Collection
+
+```text
+license_payments/
+    {paymentId}
+```
+
+Immutable audit log tracking each organization's annual license payment proof submission, approval, or rejection across subscription cycles.
+
+Example
+
+```json
+{
+  "id": "",
+  "organizationId": "",
+  "organizationName": "",
+  "amount": 35000,
+  "bankName": "GTBank",
+  "reference": "TRF-2026-001",
+  "proofUrl": "https://storage.googleapis.com/...",
+  "status": "pending | approved | rejected",
+  "submittedBy": "president@org.com",
+  "createdBy": "uid",
+  "verifiedBy": "superadmin@agepay.com",
+  "rejectionReason": "",
+  "verifiedAt": "Timestamp",
+  "newExpiresAt": "Timestamp",
+  "createdAt": "Timestamp",
+  "updatedAt": "Timestamp"
 }
 ```
 

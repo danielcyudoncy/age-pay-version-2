@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:cls/core/constants/enums.dart';
 import 'package:cls/core/theme/app_theme.dart';
+import 'package:cls/features/admin/controllers/admin_provider.dart';
 import 'package:cls/features/auth/controllers/auth_provider.dart';
 import 'package:cls/features/meetings/controllers/meeting_provider.dart';
 import 'package:cls/features/meetings/models/meeting_model.dart';
@@ -17,6 +18,7 @@ import 'package:cls/features/notifications/controllers/notification_provider.dar
 import 'package:cls/features/notifications/models/notification_model.dart';
 import 'package:cls/features/secretary/controllers/secretary_dashboard_provider.dart';
 import 'package:cls/features/secretary/models/announcement_model.dart';
+import 'package:cls/features/settings/widgets/read_only_license_dialog.dart';
 import 'meeting_minutes_reader_screen.dart';
 import '../widgets/meeting_rsvp_card.dart';
 import '../widgets/meeting_excuses_section.dart';
@@ -448,6 +450,14 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   }
 
   Future<void> _save({bool publishAndNotify = false}) async {
+    final org = ref.read(currentOrganizationProvider).valueOrNull;
+    if (org != null && org.isReadOnly) {
+      ReadOnlyLicenseDialog.show(
+        context,
+        actionName: _isNew ? 'scheduling a meeting' : 'updating meeting details',
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
     if (_selectedDate == null) {
       setState(() => _error = 'Please select the meeting date & time');

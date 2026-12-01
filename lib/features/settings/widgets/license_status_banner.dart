@@ -28,6 +28,11 @@ class LicenseStatusBanner extends StatelessWidget {
 
     // Determine state
     if (org.isReadOnly) {
+      final rejectionPrefix = (isExecutive &&
+              org.isLicenseRejected &&
+              org.licenseRejectionReason?.isNotEmpty == true)
+          ? 'Payment rejected (${org.licenseRejectionReason}). '
+          : '';
       return _buildCard(
         context: context,
         theme: theme,
@@ -37,9 +42,26 @@ class LicenseStatusBanner extends StatelessWidget {
             ? 'Annual License Expired — Read-Only Mode'
             : 'Organisation in Read-Only Mode',
         subtitle: isExecutive
-            ? '14-day grace period has ended. New levies, collections, and broadcasts are paused until renewal. All past receipts, ledgers, and records remain fully accessible.'
+            ? '${rejectionPrefix}14-day grace period has ended. New levies, collections, and broadcasts are paused until renewal. All past receipts, ledgers, and records remain fully accessible.'
             : 'Your community organisation\'s annual software license is awaiting renewal by executives. New payments and levies are paused. All your past receipts and ledgers remain 100% accessible.',
         actionLabel: isExecutive ? 'Renew License' : 'License Status',
+        onAction: () => _openLicenseScreen(context),
+      );
+    }
+
+    if (org.isLicenseRejected && isExecutive) {
+      final reason = org.licenseRejectionReason?.isNotEmpty == true
+          ? org.licenseRejectionReason!
+          : 'Payment proof could not be verified.';
+      return _buildCard(
+        context: context,
+        theme: theme,
+        color: Colors.red,
+        icon: Icons.report_problem_rounded,
+        title: 'License Payment Proof Rejected',
+        subtitle:
+            'Reason: $reason Please upload a valid transfer slip to activate your annual license.',
+        actionLabel: 'Re-upload Proof',
         onAction: () => _openLicenseScreen(context),
       );
     }

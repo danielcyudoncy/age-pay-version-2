@@ -10,7 +10,12 @@ import '../widgets/add_branch_dialog.dart';
 import '../services/bank_verification_service.dart';
 
 class OrganizationManagementScreen extends ConsumerStatefulWidget {
-  const OrganizationManagementScreen({super.key});
+  final String initialStatusFilter;
+
+  const OrganizationManagementScreen({
+    super.key,
+    this.initialStatusFilter = 'All',
+  });
 
   @override
   ConsumerState<OrganizationManagementScreen> createState() =>
@@ -21,11 +26,58 @@ class _OrganizationManagementScreenState
     extends ConsumerState<OrganizationManagementScreen> {
   final _searchController = TextEditingController();
   String _query = '';
+  late String _statusFilter;
+
+  @override
+  void initState() {
+    super.initState();
+    _statusFilter = widget.initialStatusFilter;
+  }
 
   @override
   void dispose() {
     _searchController.dispose();
     super.dispose();
+  }
+
+  List<OrganizationModel> _applyFilters(List<OrganizationModel> organizations) {
+    return organizations.where((org) {
+      final matchesStatus = switch (_statusFilter) {
+        'Pending Review' => org.isPendingVerification,
+        'License Pending' => org.isLicensePendingVerification,
+        'Active' => org.isActive,
+        'Inactive' => !org.isActive,
+        _ => true,
+      };
+      if (!matchesStatus) return false;
+
+      if (_query.isEmpty) return true;
+      return org.name.toLowerCase().contains(_query) ||
+          org.slug.toLowerCase().contains(_query) ||
+          org.contactEmail.toLowerCase().contains(_query);
+    }).toList();
+  }
+
+  Widget _buildFilterChip(String label, int count) {
+    final isSelected = _statusFilter == label;
+    final theme = Theme.of(context);
+    return ChoiceChip(
+      label: Text('$label ($count)'),
+      selected: isSelected,
+      labelStyle: TextStyle(
+        fontSize: 12,
+        fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+        color: isSelected
+            ? theme.colorScheme.onPrimary
+            : theme.colorScheme.onSurface,
+      ),
+      selectedColor: theme.colorScheme.primary,
+      onSelected: (selected) {
+        if (selected) {
+          setState(() => _statusFilter = label);
+        }
+      },
+    );
   }
 
   @override
@@ -46,12 +98,21 @@ class _OrganizationManagementScreenState
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
             child: TextField(
               controller: _searchController,
               decoration: InputDecoration(
                 hintText: 'Search organisations...',
                 prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _query = '');
+                        },
+                      )
+                    : null,
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -62,28 +123,72 @@ class _OrganizationManagementScreenState
               ),
               onChanged: (value) {
                 setState(() {
-                  _query = value.toLowerCase();
+                  _query = value.trim().toLowerCase();
                 });
               },
             ),
           ),
+          organizationsAsync.maybeWhen(
+            data: (organizations) {
+              final pendingReviewCount =
+                  organizations.where((o) => o.isPendingVerification).length;
+              final licensePendingCount = organizations
+                  .where((o) => o.isLicensePendingVerification)
+                  .length;
+              final activeCount = organizations.where((o) => o.isActive).length;
+              final inactiveCount =
+                  organizations.where((o) => !o.isActive).length;
+
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: Row(
+                  children: [
+                    _buildFilterChip('All', organizations.length),
+                    const SizedBox(width: 8),
+                    _buildFilterChip('Pending Review', pendingReviewCount),
+                    const SizedBox(width: 8),
+                    _buildFilterChip('License Pending', licensePendingCount),
+                    const SizedBox(width: 8),
+                    _buildFilterChip('Active', activeCount),
+                    const SizedBox(width: 8),
+                    _buildFilterChip('Inactive', inactiveCount),
+                  ],
+                ),
+              );
+            },
+            orElse: () => const SizedBox.shrink(),
+          ),
           Expanded(
             child: organizationsAsync.when(
               data: (organizations) {
-                final filtered = _query.isEmpty
-                    ? organizations
-                    : organizations.where((org) {
-                        final q = _query;
-                        return org.name.toLowerCase().contains(q) ||
-                            org.slug.toLowerCase().contains(q) ||
-                            org.contactEmail.toLowerCase().contains(q);
-                      }).toList();
+                final filtered = _applyFilters(organizations);
 
                 if (filtered.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'No organisations found',
-                      style: TextStyle(color: Colors.grey),
+                  final hasFilters =
+                      _query.isNotEmpty || _statusFilter != 'All';
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'No organisations found',
+                          style: TextStyle(color: Colors.grey),
+                        ),
+                        if (hasFilters) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {
+                                _query = '';
+                                _statusFilter = 'All';
+                              });
+                            },
+                            child: const Text('Reset filters'),
+                          ),
+                        ],
+                      ],
                     ),
                   );
                 }
@@ -99,6 +204,7 @@ class _OrganizationManagementScreenState
                   itemBuilder: (context, index) {
                     final org = filtered[index];
                     return OrganizationListItem(
+                      key: ValueKey(org.id),
                       organization: org,
                       onToggleStatus: () {
                         if (org.isActive) {
@@ -120,7 +226,7 @@ class _OrganizationManagementScreenState
                       onAddBranch: () => _showAddBranchDialog(context, org),
                       onDelete: () => _confirmDeleteOrganization(context, org),
                       onBranchTap: (branch) =>
-                          _showBranchDetailsDialog(context, branch),
+                          _showBranchDetailsDialog(context, branch, org),
                     );
                   },
                 );
@@ -630,7 +736,21 @@ class _OrganizationManagementScreenState
     AddBranchDialog.show(context, org);
   }
 
-  void _showBranchDetailsDialog(BuildContext context, BranchModel branch) {
+  void _showBranchDetailsDialog(
+    BuildContext context,
+    BranchModel branch,
+    OrganizationModel org,
+  ) {
+    final hasBranchBank =
+        branch.accountNumber != null && branch.accountNumber!.trim().isNotEmpty;
+    final hasOrgBank =
+        org.accountNumber != null && org.accountNumber!.trim().isNotEmpty;
+    final bankSummary = hasBranchBank
+        ? 'Bank: ${branch.bankName ?? ''} - ${branch.accountNumber}'
+        : (hasOrgBank
+            ? 'Bank: Using organisation account (${org.bankName ?? ''} - ${org.accountNumber})'
+            : 'Bank account: Not configured yet');
+
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -672,9 +792,7 @@ class _OrganizationManagementScreenState
             ),
             const SizedBox(height: 8),
             Text(
-              branch.accountNumber != null && branch.accountNumber!.isNotEmpty
-                  ? 'Bank: ${branch.bankName ?? ''} - ${branch.accountNumber}'
-                  : 'Bank account: Not configured yet',
+              bankSummary,
               style: TextStyle(
                 fontSize: 12,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -700,7 +818,11 @@ class _OrganizationManagementScreenState
             label: const Text('Bank Details'),
             onPressed: () {
               Navigator.pop(ctx);
-              EditBranchBankDialog.show(context, branch);
+              EditBranchBankDialog.show(
+                context,
+                branch,
+                organizationName: org.name,
+              );
             },
           ),
         ],

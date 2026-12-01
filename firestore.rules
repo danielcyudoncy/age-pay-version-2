@@ -215,11 +215,37 @@ service cloud.firestore {
         resource.data.openForJoin == true;
     }
 
+    function doesNotMutateProtectedOrgFields() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return !changed.hasAny([
+        'subscriptionTier',
+        'subscriptionExpiresAt',
+        'isTrial',
+        'licenseVerifiedBy',
+        'licenseApprovedAt',
+        'licenseRejectedBy',
+        'licenseRejectedAt'
+      ]) &&
+      (!changed.hasAny(['subscriptionStatus']) ||
+        (request.resource.data.subscriptionStatus == 'pending_verification' &&
+         (isAdminOrTreasurer() || isSecretary()))) &&
+      (!changed.hasAny(['verificationStatus']) ||
+        request.resource.data.verificationStatus == 'pending_verification');
+    }
+
     match /organizations/{organizationId} {
       allow read: if isAuthenticated() || isPublicJoinableOrg();
       allow create: if isAuthenticated() || isSuperAdmin();
-      allow update: if isAuthenticated() || isSuperAdmin();
+      allow update: if isSuperAdmin() ||
+        (isAuthenticated() && doesNotMutateProtectedOrgFields());
       allow delete: if isSuperAdmin();
+    }
+
+    // ── License Payments Audit Collection ──────────────
+    match /license_payments/{paymentId} {
+      allow read: if isSuperAdmin() || isAdminOrTreasurer() || isSecretary();
+      allow create: if isSuperAdmin() || isAdminOrTreasurer() || isSecretary();
+      allow update, delete: if isSuperAdmin();
     }
 
     // ── Branches collection ─────────────────────────────

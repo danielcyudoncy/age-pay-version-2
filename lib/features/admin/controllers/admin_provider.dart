@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/license_payment_model.dart';
 import '../models/organization_model.dart';
 import '../services/system_reset_service.dart';
 import '../repositories/organization_repository.dart';
@@ -84,13 +85,16 @@ final systemSettingsStreamProvider =
 
 final adminDashboardProvider =
     Provider.autoDispose<AsyncValue<AdminDashboardData>>((ref) {
-  final totalOrgsAsync = ref.watch(totalOrganizationsProvider);
-  final activeOrgsAsync = ref.watch(activeOrganizationsProvider);
+  final orgsAsync = ref.watch(organizationsStreamProvider);
   final allUsersAsync = ref.watch(allUsersStreamProvider);
   final allPaymentsAsync = ref.watch(allPaymentsStreamProvider);
 
-  return totalOrgsAsync.whenData((total) {
-    final active = activeOrgsAsync.valueOrNull ?? 0;
+  return orgsAsync.whenData((orgs) {
+    final active = orgs.where((o) => o.isActive).length;
+    final pendingLicenseReviews =
+        orgs.where((o) => o.isLicensePendingVerification).length;
+    final pendingOrgVerifications =
+        orgs.where((o) => o.isPendingVerification).length;
     final users = allUsersAsync.valueOrNull ?? [];
     final payments = allPaymentsAsync.valueOrNull ?? [];
 
@@ -108,15 +112,41 @@ final adminDashboardProvider =
         .length;
 
     return AdminDashboardData(
-      totalOrganizations: total,
+      totalOrganizations: orgs.length,
       totalUsers: users.length,
       activeOrganizations: active,
       pendingApprovals: pending,
+      pendingLicenseReviews: pendingLicenseReviews,
+      pendingOrgVerifications: pendingOrgVerifications,
       totalCollections: totalCollections,
       totalPaymentsCount: payments.length,
       recentOrganizations: const [],
     );
   });
+});
+
+final organizationByIdStreamProvider =
+    StreamProvider.autoDispose.family<OrganizationModel?, String>((ref, orgId) {
+  return ref.watch(organizationRepositoryProvider).streamOrganizationById(orgId);
+});
+
+final allLicensePaymentsStreamProvider =
+    StreamProvider.autoDispose<List<LicensePaymentModel>>((ref) {
+  final user = ref.watch(authProvider).valueOrNull;
+  if (user == null) return const Stream.empty();
+  return ref.watch(organizationRepositoryProvider).streamAllLicensePayments();
+});
+
+final orgLicensePaymentsStreamProvider =
+    StreamProvider.autoDispose.family<List<LicensePaymentModel>, String>((
+  ref,
+  orgId,
+) {
+  final user = ref.watch(authProvider).valueOrNull;
+  if (user == null || orgId.isEmpty) return const Stream.empty();
+  return ref
+      .watch(organizationRepositoryProvider)
+      .streamOrganizationLicensePayments(orgId);
 });
 
 final currentOrganizationProvider =
@@ -126,37 +156,11 @@ final currentOrganizationProvider =
 
       if (orgId.isNotEmpty) {
         final direct = await orgRepo.getOrganizationById(orgId);
-        if (direct != null &&
-            direct.accountNumber != null &&
-            direct.accountNumber!.trim().isNotEmpty) {
+        if (direct != null) {
           yield* orgRepo.streamOrganizationById(orgId);
           return;
         }
       }
-
-      // If current org has no bank account configured, find the configured one
-      try {
-        final allOrgs = await orgRepo.getOrganizations().first;
-        final configured = allOrgs
-            .where(
-              (o) =>
-                  o.accountNumber != null && o.accountNumber!.trim().isNotEmpty,
-            )
-            .firstOrNull;
-
-        if (configured != null) {
-          yield* orgRepo.streamOrganizationById(configured.id);
-          return;
-        }
-
-        if (orgId.isNotEmpty) {
-          final direct = await orgRepo.getOrganizationById(orgId);
-          if (direct != null) {
-            yield* orgRepo.streamOrganizationById(orgId);
-            return;
-          }
-        }
-      } catch (_) {}
 
       final fallbackOrgId = await ref
           .watch(authServiceProvider)
@@ -166,6 +170,16 @@ final currentOrganizationProvider =
       } else {
         yield null;
       }
+    });
+
+final currentBranchProvider =
+    StreamProvider.autoDispose<BranchModel?>((ref) {
+      final user = ref.watch(authProvider).valueOrNull;
+      final branchId = user?.branchId;
+      if (branchId == null || branchId.isEmpty) {
+        return Stream.value(null);
+      }
+      return ref.watch(branchRepositoryProvider).streamBranchById(branchId);
     });
 
 final systemResetServiceProvider = Provider<SystemResetService>((ref) {

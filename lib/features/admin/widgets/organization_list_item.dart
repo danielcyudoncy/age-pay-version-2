@@ -7,8 +7,9 @@ import 'package:cls/features/admin/models/organization_model.dart';
 import 'organization_verification_dialog.dart';
 import 'license_verification_dialog.dart';
 import 'edit_organization_bank_dialog.dart';
+import 'organization_branches_sheet.dart';
 
-class OrganizationListItem extends ConsumerWidget {
+class OrganizationListItem extends ConsumerStatefulWidget {
   final OrganizationModel organization;
   final VoidCallback onToggleStatus;
   final VoidCallback onToggleJoin;
@@ -16,6 +17,7 @@ class OrganizationListItem extends ConsumerWidget {
   final VoidCallback onAddBranch;
   final VoidCallback onDelete;
   final ValueChanged<BranchModel>? onBranchTap;
+  final bool initiallyExpanded;
 
   const OrganizationListItem({
     super.key,
@@ -26,12 +28,59 @@ class OrganizationListItem extends ConsumerWidget {
     required this.onAddBranch,
     required this.onDelete,
     this.onBranchTap,
+    this.initiallyExpanded = false,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OrganizationListItem> createState() =>
+      _OrganizationListItemState();
+}
+
+class _OrganizationListItemState extends ConsumerState<OrganizationListItem> {
+  late bool _isExpanded;
+  final _branchSearchController = TextEditingController();
+  String _branchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _isExpanded = widget.initiallyExpanded;
+  }
+
+  @override
+  void dispose() {
+    _branchSearchController.dispose();
+    super.dispose();
+  }
+
+  void _toggleExpanded() {
+    setState(() {
+      _isExpanded = !_isExpanded;
+      if (!_isExpanded && _branchQuery.isNotEmpty) {
+        _branchSearchController.clear();
+        _branchQuery = '';
+      }
+    });
+  }
+
+  void _openBranchesSheet() {
+    OrganizationBranchesSheet.show(
+      context,
+      organization: widget.organization,
+      onAddBranch: widget.onAddBranch,
+      onBranchTap: widget.onBranchTap,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final branchesAsync = ref.watch(branchesStreamFamily(organization.id));
+    final organization = widget.organization;
+    // Lazy-load branches only when this organization card is expanded so
+    // scrolling a list of 50+ organizations does not open 50+ live streams.
+    final branchesAsync = _isExpanded
+        ? ref.watch(branchesStreamFamily(organization.id))
+        : null;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -146,16 +195,16 @@ class OrganizationListItem extends ConsumerWidget {
                         );
                         break;
                       case 'edit':
-                        onEdit();
+                        widget.onEdit();
                         break;
                       case 'toggle_join':
-                        onToggleJoin();
+                        widget.onToggleJoin();
                         break;
                       case 'toggle_status':
-                        onToggleStatus();
+                        widget.onToggleStatus();
                         break;
                       case 'delete':
-                        onDelete();
+                        widget.onDelete();
                         break;
                     }
                   },
@@ -319,187 +368,118 @@ class OrganizationListItem extends ConsumerWidget {
               ),
             ],
 
-            // Tier 2: Metadata / Contact & Banking details
-            if (organization.contactEmail.isNotEmpty ||
-                organization.contactPhone.isNotEmpty ||
-                organization.address.isNotEmpty ||
-                (organization.bankName != null && organization.bankName!.trim().isNotEmpty)) ...[
-              const SizedBox(height: 12),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+            const SizedBox(height: 10),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+
+            // Compact Drop-Down Toggle Bar & Quick Actions (Collapsed by default)
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('toggle_branches_${organization.id}'),
+                    onTap: _toggleExpanded,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.account_tree_outlined,
+                            size: 16,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'Details & Branches',
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.bold,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                          if (branchesAsync != null)
+                            branchesAsync.maybeWhen(
+                              data: (branches) => branches.isNotEmpty
+                                  ? Container(
+                                      margin: const EdgeInsets.only(left: 6),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: theme.colorScheme.primary
+                                            .withValues(alpha: 0.1),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text(
+                                        '${branches.length}',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.bold,
+                                          color: theme.colorScheme.primary,
+                                        ),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                              orElse: () => const SizedBox.shrink(),
+                            ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _isExpanded
+                                ? Icons.keyboard_arrow_up
+                                : Icons.keyboard_arrow_down,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                child: Column(
-                  children: [
-                    if (organization.contactEmail.isNotEmpty || organization.contactPhone.isNotEmpty)
-                      Row(
-                        children: [
-                          if (organization.contactEmail.isNotEmpty)
-                            Expanded(
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.email_outlined,
-                                    size: 13,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      organization.contactEmail,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: theme.colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (organization.contactPhone.isNotEmpty) ...[
-                            if (organization.contactEmail.isNotEmpty) const SizedBox(width: 8),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.phone_outlined,
-                                  size: 13,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  organization.contactPhone,
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    if (organization.address.isNotEmpty) ...[
-                      if (organization.contactEmail.isNotEmpty || organization.contactPhone.isNotEmpty)
-                        const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.location_on_outlined,
-                            size: 13,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              organization.address,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                    if (organization.bankName != null &&
-                        organization.bankName!.trim().isNotEmpty) ...[
-                      if (organization.contactEmail.isNotEmpty ||
-                          organization.contactPhone.isNotEmpty ||
-                          organization.address.isNotEmpty)
-                        const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.account_balance,
-                            size: 13,
-                            color: Colors.teal.shade700,
-                          ),
-                          const SizedBox(width: 5),
-                          Expanded(
-                            child: Text(
-                              '${organization.bankName!} • ${organization.accountNumber ?? ''}${organization.accountName?.isNotEmpty == true ? " (${organization.accountName!})" : ""}',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.teal.shade900,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-
-            const SizedBox(height: 12),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-
-            // Branches Section Header (Tier 3)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.account_tree_outlined,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Branches',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-                    branchesAsync.maybeWhen(
-                      data: (branches) => branches.isNotEmpty
-                          ? Container(
-                              margin: const EdgeInsets.only(left: 6),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.primary
-                                    .withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                '${branches.length}',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: theme.colorScheme.primary,
-                                ),
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                      orElse: () => const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
+                const SizedBox(width: 8),
                 InkWell(
-                  onTap: onAddBranch,
+                  onTap: _openBranchesSheet,
                   borderRadius: BorderRadius.circular(6),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6,
-                      vertical: 2,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.open_in_new_rounded,
+                          size: 13,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Sheet',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                InkWell(
+                  onTap: widget.onAddBranch,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 4,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -524,89 +504,327 @@ class OrganizationListItem extends ConsumerWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
 
-            // Branches Badges List
-            branchesAsync.when(
-              data: (branches) {
-                if (branches.isEmpty) {
-                  return Text(
-                    'No branches registered yet under this organisation.',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  );
-                }
-                return Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: branches.map((branch) {
-                    return InkWell(
-                      onTap: () => onBranchTap?.call(branch),
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+            if (_isExpanded) ...[
+              if (_hasMetadata(organization)) ...[
+                const SizedBox(height: 10),
+                _buildMetadataCard(context, theme, organization),
+              ],
+              const SizedBox(height: 10),
+              _buildBranchesDropdownSection(context, theme, branchesAsync!),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool _hasMetadata(OrganizationModel organization) {
+    return organization.contactEmail.isNotEmpty ||
+        organization.contactPhone.isNotEmpty ||
+        organization.address.isNotEmpty ||
+        (organization.bankName != null &&
+            organization.bankName!.trim().isNotEmpty);
+  }
+
+  Widget _buildMetadataCard(
+    BuildContext context,
+    ThemeData theme,
+    OrganizationModel organization,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+        ),
+      ),
+      child: Column(
+        children: [
+          if (organization.contactEmail.isNotEmpty ||
+              organization.contactPhone.isNotEmpty)
+            Row(
+              children: [
+                if (organization.contactEmail.isNotEmpty)
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.email_outlined,
+                          size: 13,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.6),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: theme.colorScheme.outlineVariant.withValues(
-                              alpha: 0.5,
+                        const SizedBox(width: 5),
+                        Expanded(
+                          child: Text(
+                            organization.contactEmail,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.location_on_outlined,
-                              size: 14,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                branch.name,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            if (branch.city.isNotEmpty) ...[
-                              const SizedBox(width: 4),
-                              Text(
-                                '(${branch.city})',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ],
+                      ],
+                    ),
+                  ),
+                if (organization.contactPhone.isNotEmpty) ...[
+                  if (organization.contactEmail.isNotEmpty)
+                    const SizedBox(width: 8),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.phone_outlined,
+                        size: 13,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        organization.contactPhone,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
-                    );
-                  }).toList(),
-                );
-              },
-              loading: () => const SizedBox(
-                height: 18,
-                width: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          if (organization.address.isNotEmpty) ...[
+            if (organization.contactEmail.isNotEmpty ||
+                organization.contactPhone.isNotEmpty)
+              const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  Icons.location_on_outlined,
+                  size: 13,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    organization.address,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (organization.bankName != null &&
+              organization.bankName!.trim().isNotEmpty) ...[
+            if (organization.contactEmail.isNotEmpty ||
+                organization.contactPhone.isNotEmpty ||
+                organization.address.isNotEmpty)
+              const SizedBox(height: 6),
+            Row(
+              children: [
+                Icon(
+                  Icons.account_balance,
+                  size: 13,
+                  color: AppTheme.statusColor(context, Colors.teal),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    '${organization.bankName!} • ${organization.accountNumber ?? ''}${organization.accountName?.isNotEmpty == true ? " (${organization.accountName!})" : ""}',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.statusColor(context, Colors.teal),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBranchesDropdownSection(
+    BuildContext context,
+    ThemeData theme,
+    AsyncValue<List<BranchModel>> branchesAsync,
+  ) {
+    return branchesAsync.when(
+      data: (branches) {
+        if (branches.isEmpty) {
+          return Text(
+            'No branches registered yet under this organisation.',
+            style: TextStyle(
+              fontSize: 12,
+              fontStyle: FontStyle.italic,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          );
+        }
+
+        final filteredBranches = _branchQuery.isEmpty
+            ? branches
+            : branches.where((b) {
+                return b.name.toLowerCase().contains(_branchQuery) ||
+                    b.city.toLowerCase().contains(_branchQuery) ||
+                    b.state.toLowerCase().contains(_branchQuery);
+              }).toList();
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (branches.length > 8) ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _branchSearchController,
+                      style: const TextStyle(fontSize: 12),
+                      decoration: InputDecoration(
+                        hintText: 'Filter ${branches.length} branches...',
+                        prefixIcon: const Icon(Icons.search, size: 16),
+                        suffixIcon: _branchQuery.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 15),
+                                onPressed: () {
+                                  _branchSearchController.clear();
+                                  setState(() => _branchQuery = '');
+                                },
+                              )
+                            : null,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      onChanged: (value) {
+                        setState(() {
+                          _branchQuery = value.trim().toLowerCase();
+                        });
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: _openBranchesSheet,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    child: const Text(
+                      'View All',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              error: (_, _) => const Text(
-                'Could not load branches',
-                style: TextStyle(fontSize: 11, color: Colors.red),
+              const SizedBox(height: 8),
+            ],
+            if (filteredBranches.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'No branches match "$_branchQuery"',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 200),
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: filteredBranches
+                        .map((branch) => _buildBranchChip(theme, branch))
+                        .toList(),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 6),
+        child: SizedBox(
+          height: 18,
+          width: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      ),
+      error: (_, _) => const Text(
+        'Could not load branches',
+        style: TextStyle(fontSize: 11, color: Colors.red),
+      ),
+    );
+  }
+
+  Widget _buildBranchChip(ThemeData theme, BranchModel branch) {
+    return InkWell(
+      onTap: () => widget.onBranchTap?.call(branch),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: 10,
+          vertical: 6,
+        ),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest
+              .withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.location_on_outlined,
+              size: 14,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                branch.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
+            if (branch.city.isNotEmpty) ...[
+              const SizedBox(width: 4),
+              Text(
+                '(${branch.city})',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
           ],
         ),
       ),
