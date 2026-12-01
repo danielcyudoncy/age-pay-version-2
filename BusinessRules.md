@@ -224,6 +224,33 @@ Organizations may create custom roles.
 
 ---
 
+## Membership Dues Standing & Obligation Reconciliation Rules
+
+When members register or are onboarded into an organization, their initial financial liability is governed strictly by their `MemberDuesStanding`:
+
+### 1. New Member (`newMember`)
+* **Core Principle**: Recently joined; dues are calculated strictly from registration date forward.
+* **Exclusion of Historical Arrears**: A new member must **never** inherit past recurring monthly dues (`monthlyDue`) created prior to their joined/registration date.
+* **Eligible Obligation Types**: Only collective community obligations apply to new members:
+  - **Special Levy** (`specialLevy`): Community infrastructure, civic centres, land acquisition, etc.
+  - **Project Contribution** (`projectContribution`): Boreholes, solar lighting, schools, capital projects.
+  - **Emergency Contribution** (`emergencyContribution`): Disaster relief, bereavement, welfare emergencies.
+  - **Registration Fee** (`registrationFee`): New member onboarding fee.
+  - **Current & Future Monthly Dues** (`monthlyDue`): Only levies created on or after the member's joined date.
+* **Self-Healing & Deduplication**: If an errant historical `monthlyDue` from prior to registration was previously backfilled, it is automatically purged during reconciliation without modifying legitimate transactions.
+
+### 2. Existing Member (Dues Cleared - `cleared`)
+* **Core Principle**: All historical obligations and dues were paid offline before adopting AgePay.
+* **Ledger Settlement**: Any historical obligations created for complete financial bookkeeping are recorded with `status: paid`, `paidAmount: amount`, `outstandingBalance: 0.0`, and `settledAt: now`.
+* **Current & Future Obligations**: Obligations due in the future are tracked as active/unpaid.
+
+### 3. Existing Member (Opening Balance - `openingBalance`)
+* **Core Principle**: Carries forward an explicit, singular historical debt amount entered during onboarding.
+* **Lump-Sum Arrears**: A single `opening_balance` obligation is created with the specified balance.
+* **No Double Counting**: Historical monthly dues are not backfilled as separate unpaid debts on top of the opening balance.
+
+---
+
 ## Disciplinary Penalties & Provost Decorum Rules
 
 The Provost enforces organizational discipline, meeting decorum, and sanctions.

@@ -6,6 +6,9 @@ import 'package:cls/core/constants/enums.dart';
 import 'package:cls/features/obligations/controllers/obligation_provider.dart';
 import 'package:cls/features/dashboard/controllers/treasurer_dashboard_provider.dart'
     show membersStreamProvider;
+import 'package:cls/features/members/models/member_model.dart';
+import 'package:cls/features/payments/views/cash_payment_screen.dart';
+import 'package:cls/features/auth/controllers/auth_provider.dart';
 import 'package:intl/intl.dart';
 
 class TreasurerObligationsScreen extends ConsumerWidget {
@@ -94,8 +97,18 @@ class TreasurerObligationsScreen extends ConsumerWidget {
                         (membersAsync.isLoading
                             ? 'Loading...'
                             : 'Unknown Member');
+                    MemberModel? member;
+                    for (final m in members) {
+                      if (m.id == obligation.memberId ||
+                          (m.userId.isNotEmpty &&
+                              m.userId == obligation.memberId)) {
+                        member = m;
+                        break;
+                      }
+                    }
                     return _ObligationAdminCard(
                       obligation: obligation,
+                      member: member,
                       memberName: memberName,
                       currency: currency,
                       dateFormat: dateFormat,
@@ -174,14 +187,16 @@ class TreasurerObligationsScreen extends ConsumerWidget {
   }
 }
 
-class _ObligationAdminCard extends StatelessWidget {
+class _ObligationAdminCard extends ConsumerWidget {
   final ObligationModel obligation;
+  final MemberModel? member;
   final String memberName;
   final NumberFormat currency;
   final DateFormat dateFormat;
 
   const _ObligationAdminCard({
     required this.obligation,
+    this.member,
     required this.memberName,
     required this.currency,
     required this.dateFormat,
@@ -209,8 +224,166 @@ class _ObligationAdminCard extends StatelessWidget {
     }
   }
 
+  void _showAdjustObligationDialog(
+    BuildContext context,
+    WidgetRef ref,
+    ObligationModel obligation,
+    NumberFormat currency,
+  ) {
+    final titleController = TextEditingController(text: obligation.title);
+    final amountController = TextEditingController(
+      text: obligation.amount > 0 ? obligation.amount.toStringAsFixed(0) : '',
+    );
+    final paidController = TextEditingController(
+      text: obligation.paidAmount > 0
+          ? obligation.paidAmount.toStringAsFixed(0)
+          : '0',
+    );
+    DateTime dueDate = obligation.dueDate;
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Adjust Obligation'),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      controller: titleController,
+                      decoration: const InputDecoration(
+                        labelText: 'Title / Description',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: amountController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Total Amount (₦)',
+                        border: OutlineInputBorder(),
+                        prefixText: '₦ ',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: paidController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: const InputDecoration(
+                        labelText: 'Amount Paid (₦)',
+                        border: OutlineInputBorder(),
+                        prefixText: '₦ ',
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked = await showDatePicker(
+                          context: context,
+                          initialDate: dueDate,
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime.now().add(
+                            const Duration(days: 365 * 3),
+                          ),
+                        );
+                        if (picked != null) {
+                          setDialogState(() => dueDate = picked);
+                        }
+                      },
+                      icon: const Icon(Icons.calendar_today, size: 16),
+                      label: Text(
+                        'Due: ${DateFormat('MMM dd, yyyy').format(dueDate)}',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () async {
+                    final cleanAmount = amountController.text
+                        .trim()
+                        .replaceAll(',', '');
+                    final newAmount =
+                        double.tryParse(cleanAmount) ?? obligation.amount;
+                    final cleanPaid = paidController.text
+                        .trim()
+                        .replaceAll(',', '');
+                    final newPaid =
+                        double.tryParse(cleanPaid) ?? obligation.paidAmount;
+                    final outstanding = (newAmount - newPaid).clamp(
+                      0.0,
+                      double.infinity,
+                    );
+
+                    ObligationStatus status;
+                    if (newPaid >= newAmount) {
+                      status = ObligationStatus.paid;
+                    } else if (newPaid > 0) {
+                      status = ObligationStatus.partial;
+                    } else {
+                      status = ObligationStatus.unpaid;
+                    }
+
+                    final updated = obligation.copyWith(
+                      title: titleController.text.trim().isNotEmpty
+                          ? titleController.text.trim()
+                          : obligation.title,
+                      amount: newAmount,
+                      paidAmount: newPaid,
+                      outstandingBalance: outstanding,
+                      status: status,
+                      dueDate: dueDate,
+                      settledAt: status == ObligationStatus.paid
+                          ? DateTime.now()
+                          : null,
+                    );
+
+                    await ref
+                        .read(obligationRepositoryProvider)
+                        .updateObligation(updated);
+                    ref.invalidate(allObligationsProvider);
+                    ref.invalidate(
+                      memberObligationsProvider(obligation.memberId),
+                    );
+                    ref.invalidate(
+                      memberActiveObligationsProvider(obligation.memberId),
+                    );
+
+                    if (context.mounted) {
+                      Navigator.pop(dialogContext);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Obligation adjusted successfully'),
+                          backgroundColor: Colors.green,
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Save Adjustments'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final progress = obligation.amount > 0
         ? (obligation.paidAmount / obligation.amount).clamp(0.0, 1.0)
         : 0.0;
@@ -329,7 +502,22 @@ class _ObligationAdminCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () {},
+                      onPressed: () {
+                        final adminName = ref
+                                .read(authProvider)
+                                .valueOrNull
+                                ?.displayName ??
+                            'Executive';
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => CashPaymentScreen(
+                              recordedBy: adminName,
+                              initialMember: member,
+                              initialAmount: obligation.outstandingBalance,
+                            ),
+                          ),
+                        );
+                      },
                       icon: const Icon(Icons.payment, size: 16),
                       label: const Text('Record Payment'),
                     ),
@@ -337,7 +525,12 @@ class _ObligationAdminCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () {},
+                      onPressed: () => _showAdjustObligationDialog(
+                        context,
+                        ref,
+                        obligation,
+                        currency,
+                      ),
                       icon: const Icon(Icons.edit, size: 16),
                       label: const Text('Adjust'),
                     ),
