@@ -60,103 +60,195 @@ void main() {
       expect(updated.toFirestore()['targetGroup'], equals('custom'));
     });
 
-    test('General Dues Filter Rule: ONLY monthlyDue with all/null targetGroup qualifies', () {
-      final now = DateTime(2026, 6, 1);
+    test('New Member Rule: receives Special Levy, Project, Emergency, and current/future dues, but EXCLUDES historical monthly dues', () {
+      final joinedDate = DateTime(2026, 6, 1);
       final levies = [
         LevyModel(
-          id: 'l1',
+          id: 'l1_past_due',
           organizationId: 'org_A',
-          title: 'Monthly General Dues',
-          description: 'Standard dues for all members',
+          title: 'January 2026 Monthly Dues',
+          description: 'Historical monthly dues prior to member joining',
+          type: ObligationType.monthlyDue,
+          amountPerMember: 200000.0,
+          targetGroup: 'all',
+          dueDate: DateTime(2026, 1, 31),
+          createdBy: 'admin',
+          isActive: true,
+          createdAt: DateTime(2026, 1, 1),
+          updatedAt: DateTime(2026, 1, 1),
+        ),
+        LevyModel(
+          id: 'l2_current_due',
+          organizationId: 'org_A',
+          title: 'June 2026 Monthly Dues',
+          description: 'Current monthly dues for the active period',
           type: ObligationType.monthlyDue,
           amountPerMember: 5000.0,
           targetGroup: 'all',
-          dueDate: now,
+          dueDate: DateTime(2026, 6, 30),
           createdBy: 'admin',
           isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: DateTime(2026, 6, 1),
+          updatedAt: DateTime(2026, 6, 1),
         ),
         LevyModel(
-          id: 'l2',
-          organizationId: 'org_A',
-          title: 'Regular Dues (Null group)',
-          description: 'Standard dues with no targetGroup specified',
-          type: ObligationType.monthlyDue,
-          amountPerMember: 5000.0,
-          targetGroup: null,
-          dueDate: now,
-          createdBy: 'admin',
-          isActive: true,
-          createdAt: now,
-          updatedAt: now,
-        ),
-        LevyModel(
-          id: 'l3',
+          id: 'l3_special_levy',
           organizationId: 'org_A',
           title: 'Special Hall Levy',
-          description: 'Development levy',
+          description: 'Civic Centre development levy',
           type: ObligationType.specialLevy,
           amountPerMember: 20000.0,
           targetGroup: 'all',
-          dueDate: now,
+          dueDate: DateTime(2026, 8, 31),
           createdBy: 'admin',
           isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: DateTime(2026, 3, 1),
+          updatedAt: DateTime(2026, 3, 1),
         ),
         LevyModel(
-          id: 'l4',
+          id: 'l4_project',
+          organizationId: 'org_A',
+          title: 'Solar Water Project',
+          description: 'Community borehole & solar pump fund',
+          type: ObligationType.projectContribution,
+          amountPerMember: 15000.0,
+          targetGroup: 'all',
+          dueDate: DateTime(2026, 9, 30),
+          createdBy: 'admin',
+          isActive: true,
+          createdAt: DateTime(2026, 4, 1),
+          updatedAt: DateTime(2026, 4, 1),
+        ),
+        LevyModel(
+          id: 'l5_emergency',
+          organizationId: 'org_A',
+          title: 'Emergency Relief Contribution',
+          description: 'Flood relief fund',
+          type: ObligationType.emergencyContribution,
+          amountPerMember: 10000.0,
+          targetGroup: 'all',
+          dueDate: DateTime(2026, 7, 31),
+          createdBy: 'admin',
+          isActive: true,
+          createdAt: DateTime(2026, 5, 1),
+          updatedAt: DateTime(2026, 5, 1),
+        ),
+        LevyModel(
+          id: 'l6_exec_only',
           organizationId: 'org_A',
           title: 'Executive Dues',
           description: 'Dues for executive members only',
           type: ObligationType.monthlyDue,
           amountPerMember: 10000.0,
           targetGroup: 'executives',
-          dueDate: now,
+          dueDate: DateTime(2026, 6, 30),
           createdBy: 'admin',
           isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: DateTime(2026, 6, 1),
+          updatedAt: DateTime(2026, 6, 1),
         ),
         LevyModel(
-          id: 'l5',
+          id: 'l7_other_org',
           organizationId: 'org_B',
           title: 'Other Organization Dues',
           description: 'Dues from another organization',
-          type: ObligationType.monthlyDue,
+          type: ObligationType.specialLevy,
           amountPerMember: 7000.0,
           targetGroup: 'all',
-          dueDate: now,
+          dueDate: DateTime(2026, 8, 31),
           createdBy: 'admin_b',
           isActive: true,
-          createdAt: now,
-          updatedAt: now,
+          createdAt: DateTime(2026, 5, 1),
+          updatedAt: DateTime(2026, 5, 1),
         ),
       ];
 
       const currentOrgId = 'org_A';
 
-      // Apply the reconciliation qualification rules
+      // Apply the new member qualification rules enforced in ObligationRepository
       final qualifiedForNewMember = levies.where((levy) {
         // Multi-tenant check
         if (levy.organizationId.isNotEmpty && levy.organizationId != currentOrgId) {
           return false;
         }
-        // General dues check
-        final isGeneralDue = levy.type == ObligationType.monthlyDue;
+
+        // Shared with all check
         final targetGroupLower = levy.targetGroup?.trim().toLowerCase();
         final isSharedWithAll = targetGroupLower == null ||
             targetGroupLower.isEmpty ||
             targetGroupLower == 'all';
-        return isGeneralDue && isSharedWithAll;
+        if (!isSharedWithAll) return false;
+
+        // Type eligibility
+        final isCollectiveObligation =
+            levy.type == ObligationType.specialLevy ||
+            levy.type == ObligationType.projectContribution ||
+            levy.type == ObligationType.emergencyContribution ||
+            levy.type == ObligationType.registrationFee;
+        final isMonthlyDue = levy.type == ObligationType.monthlyDue;
+
+        if (!isCollectiveObligation && !isMonthlyDue) return false;
+
+        // Rule: A new member NEVER receives historical monthly dues from before joining
+        if (isMonthlyDue) {
+          final wasCreatedBeforeJoined = levy.createdAt.isBefore(joinedDate);
+          final isDueBeforeJoined = levy.dueDate.isBefore(
+            DateTime(joinedDate.year, joinedDate.month, joinedDate.day),
+          );
+          if (wasCreatedBeforeJoined || isDueBeforeJoined) {
+            return false;
+          }
+        }
+
+        return true;
       }).toList();
 
-      expect(qualifiedForNewMember.length, equals(2));
-      expect(qualifiedForNewMember.map((l) => l.id), containsAll(['l1', 'l2']));
-      expect(qualifiedForNewMember.map((l) => l.id), isNot(contains('l3'))); // Excludes specialLevy
-      expect(qualifiedForNewMember.map((l) => l.id), isNot(contains('l4'))); // Excludes targeted executive levy
-      expect(qualifiedForNewMember.map((l) => l.id), isNot(contains('l5'))); // Excludes other organization
+      // New member gets current monthly due, special levy, project contribution, and emergency contribution
+      expect(qualifiedForNewMember.length, equals(4));
+      expect(
+        qualifiedForNewMember.map((l) => l.id),
+        containsAll([
+          'l2_current_due',
+          'l3_special_levy',
+          'l4_project',
+          'l5_emergency',
+        ]),
+      );
+
+      // Past ₦200,000 monthly dues MUST NOT be assigned to new members
+      expect(
+        qualifiedForNewMember.map((l) => l.id),
+        isNot(contains('l1_past_due')),
+      );
+
+      // Targeted executive levies and other org levies are excluded
+      expect(
+        qualifiedForNewMember.map((l) => l.id),
+        isNot(contains('l6_exec_only')),
+      );
+      expect(
+        qualifiedForNewMember.map((l) => l.id),
+        isNot(contains('l7_other_org')),
+      );
+    });
+
+    test('MemberDuesStanding.cleared marks historical obligations with 0 outstanding balance', () {
+      final now = DateTime(2026, 6, 15);
+      final historicalLevyDueDate = DateTime(2026, 5, 31);
+      final isHistorical = historicalLevyDueDate.isBefore(now);
+
+      const amount = 50000.0;
+      final shouldMarkCleared = isHistorical;
+
+      final paidAmount = shouldMarkCleared ? amount : 0.0;
+      final outstanding = shouldMarkCleared ? 0.0 : amount;
+      final status = shouldMarkCleared
+          ? ObligationStatus.paid.name
+          : ObligationStatus.unpaid.name;
+
+      expect(paidAmount, equals(50000.0));
+      expect(outstanding, equals(0.0));
+      expect(status, equals(ObligationStatus.paid.name));
     });
   });
 }

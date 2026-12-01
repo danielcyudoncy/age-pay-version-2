@@ -192,6 +192,17 @@ class ObligationRepository {
     String? targetUserId = userId;
     String? resolvedOrgId = organizationId;
     String? targetBranchId;
+    DateTime? memberJoinedDate;
+
+    DateTime? parseDate(dynamic val) {
+      if (val is Timestamp) return val.toDate();
+      if (val is String) return DateTime.tryParse(val);
+      return null;
+    }
+
+    MemberDuesStanding resolvedStanding =
+        duesStanding ?? MemberDuesStanding.newMember;
+    double? resolvedOpeningBalance = openingBalance;
 
     try {
       // Always query members to resolve both member doc ID and user UID
@@ -206,6 +217,17 @@ class ObligationRepository {
         final data = memberByUid.docs.first.data();
         resolvedOrgId ??= data['organizationId'] as String?;
         targetBranchId = data['branchId'] as String?;
+        memberJoinedDate ??=
+            parseDate(data['joinedDate']) ?? parseDate(data['createdAt']);
+        if (duesStanding == null && data['duesStanding'] != null) {
+          final s = data['duesStanding'] as String;
+          resolvedStanding = MemberDuesStanding.values.firstWhere(
+            (e) => e.name.toLowerCase() == s.trim().toLowerCase(),
+            orElse: () => MemberDuesStanding.newMember,
+          );
+        }
+        resolvedOpeningBalance ??=
+            (data['openingBalance'] as num?)?.toDouble();
       } else {
         final memberDoc =
             await _firestore.collection('members').doc(memberOrUserId).get();
@@ -215,6 +237,19 @@ class ObligationRepository {
           targetUserId ??= data?['userId'] as String?;
           resolvedOrgId ??= data?['organizationId'] as String?;
           targetBranchId = data?['branchId'] as String?;
+          if (data != null) {
+            memberJoinedDate ??=
+                parseDate(data['joinedDate']) ?? parseDate(data['createdAt']);
+            if (duesStanding == null && data['duesStanding'] != null) {
+              final s = data['duesStanding'] as String;
+              resolvedStanding = MemberDuesStanding.values.firstWhere(
+                (e) => e.name.toLowerCase() == s.trim().toLowerCase(),
+                orElse: () => MemberDuesStanding.newMember,
+              );
+            }
+            resolvedOpeningBalance ??=
+                (data['openingBalance'] as num?)?.toDouble();
+          }
         } else if (userId != null && userId.isNotEmpty) {
           final memberByParamUid = await _firestore
               .collection('members')
@@ -227,6 +262,17 @@ class ObligationRepository {
             final data = memberByParamUid.docs.first.data();
             resolvedOrgId ??= data['organizationId'] as String?;
             targetBranchId = data['branchId'] as String?;
+            memberJoinedDate ??=
+                parseDate(data['joinedDate']) ?? parseDate(data['createdAt']);
+            if (duesStanding == null && data['duesStanding'] != null) {
+              final s = data['duesStanding'] as String;
+              resolvedStanding = MemberDuesStanding.values.firstWhere(
+                (e) => e.name.toLowerCase() == s.trim().toLowerCase(),
+                orElse: () => MemberDuesStanding.newMember,
+              );
+            }
+            resolvedOpeningBalance ??=
+                (data['openingBalance'] as num?)?.toDouble();
           }
         }
       }
@@ -234,47 +280,31 @@ class ObligationRepository {
       // Best-effort ID resolution fallback
     }
 
-    // Fallback: check users collection for organizationId / branchId if still missing
-    if (resolvedOrgId == null || resolvedOrgId.isEmpty || targetBranchId == null) {
-      try {
-        final checkUid =
-            targetUserId ?? (memberOrUserId.isNotEmpty ? memberOrUserId : null);
-        if (checkUid != null) {
-          final uDoc = await _firestore.collection('users').doc(checkUid).get();
-          if (uDoc.exists) {
-            final uData = uDoc.data();
-            resolvedOrgId ??= uData?['organizationId'] as String?;
-            targetBranchId ??= uData?['branchId'] as String?;
+    // Fallback: check users collection for organizationId / branchId / duesStanding if still missing
+    try {
+      final checkUid =
+          targetUserId ?? (memberOrUserId.isNotEmpty ? memberOrUserId : null);
+      if (checkUid != null) {
+        final uDoc = await _firestore.collection('users').doc(checkUid).get();
+        if (uDoc.exists) {
+          final uData = uDoc.data();
+          resolvedOrgId ??= uData?['organizationId'] as String?;
+          targetBranchId ??= uData?['branchId'] as String?;
+          memberJoinedDate ??= parseDate(uData?['createdAt']);
+          if (duesStanding == null && uData?['duesStanding'] != null) {
+            final s = uData!['duesStanding'] as String;
+            resolvedStanding = MemberDuesStanding.values.firstWhere(
+              (e) => e.name.toLowerCase() == s.trim().toLowerCase(),
+              orElse: () => MemberDuesStanding.newMember,
+            );
           }
+          resolvedOpeningBalance ??=
+              (uData?['openingBalance'] as num?)?.toDouble();
         }
-      } catch (_) {}
-    }
+      }
+    } catch (_) {}
 
-    MemberDuesStanding resolvedStanding =
-        duesStanding ?? MemberDuesStanding.newMember;
-    double? resolvedOpeningBalance = openingBalance;
-
-    if (duesStanding == null) {
-      try {
-        final checkUid =
-            targetUserId ?? (memberOrUserId.isNotEmpty ? memberOrUserId : null);
-        if (checkUid != null) {
-          final uDoc = await _firestore.collection('users').doc(checkUid).get();
-          if (uDoc.exists) {
-            final s = uDoc.data()?['duesStanding'] as String?;
-            if (s != null) {
-              resolvedStanding = MemberDuesStanding.values.firstWhere(
-                (e) => e.name.toLowerCase() == s.trim().toLowerCase(),
-                orElse: () => MemberDuesStanding.newMember,
-              );
-            }
-            resolvedOpeningBalance ??=
-                (uDoc.data()?['openingBalance'] as num?)?.toDouble();
-            resolvedOrgId ??= uDoc.data()?['organizationId'] as String?;
-          }
-        }
-      } catch (_) {}
-    }
+    final effectiveJoinedDate = memberJoinedDate ?? DateTime.now();
 
     final allMemberIds = <String>{
       targetMemberId,
@@ -317,9 +347,28 @@ class ObligationRepository {
       }
     } catch (_) {}
 
-    // Self-healing: Deduplicate existing obligations & reset phantom paid amounts
+    final now = DateTime.now();
+
+    // Fetch active levies from 'levies' collection early for self-healing & Source A
+    final allLevies = <LevyModel>[];
+    try {
+      Query leviesQuery =
+          _firestore.collection('levies').where('isActive', isEqualTo: true);
+      if (resolvedOrgId != null && resolvedOrgId.isNotEmpty) {
+        leviesQuery =
+            leviesQuery.where('organizationId', isEqualTo: resolvedOrgId);
+      }
+      final leviesSnap = await leviesQuery.get();
+      allLevies.addAll(
+        leviesSnap.docs.map((doc) => LevyModel.fromFirestore(doc)),
+      );
+    } catch (_) {}
+    final levyMap = {for (final l in allLevies) l.id: l};
+
+    // Self-healing: Deduplicate existing obligations, clean up errant historical monthly dues for new members, & reset phantom paid amounts
     final duplicatesToDelete = <String>[];
     final obligationsToReset = <ObligationModel>[];
+    final obligationsToSettle = <ObligationModel>[];
     final seenKeys = <String, ObligationModel>{};
 
     for (final o in memberExisting) {
@@ -331,6 +380,35 @@ class ObligationRepository {
       final hasRealPayment = allocatedObligationIds.contains(o.id);
       if (o.paidAmount > 0 && !hasRealPayment) {
         obligationsToReset.add(o);
+      }
+
+      // Self-healing: remove erroneously backfilled historical monthly dues for new members
+      if (resolvedStanding == MemberDuesStanding.newMember &&
+          o.type == ObligationType.monthlyDue &&
+          o.levyId != 'opening_balance' &&
+          !hasRealPayment &&
+          o.paidAmount == 0.0) {
+        final parentLevy = o.levyId.isNotEmpty ? levyMap[o.levyId] : null;
+        final wasCreatedBefore = parentLevy != null
+            ? parentLevy.createdAt.isBefore(effectiveJoinedDate)
+            : o.createdAt.isBefore(effectiveJoinedDate.subtract(const Duration(minutes: 5)));
+        final isDueBefore = (parentLevy?.dueDate ?? o.dueDate).isBefore(
+          DateTime(effectiveJoinedDate.year, effectiveJoinedDate.month, effectiveJoinedDate.day),
+        );
+        if (wasCreatedBefore || isDueBefore) {
+          duplicatesToDelete.add(o.id);
+          continue;
+        }
+      }
+
+      // Self-healing: mark historical obligations as cleared for cleared standing
+      if (resolvedStanding == MemberDuesStanding.cleared &&
+          o.status != ObligationStatus.paid &&
+          !hasRealPayment) {
+        final isHistorical = o.dueDate.isBefore(now) || o.createdAt.isBefore(now);
+        if (isHistorical) {
+          obligationsToSettle.add(o);
+        }
       }
 
       if (!seenKeys.containsKey(key)) {
@@ -360,9 +438,7 @@ class ObligationRepository {
       }
     }
 
-    final now = DateTime.now();
-
-    if (duplicatesToDelete.isNotEmpty || obligationsToReset.isNotEmpty) {
+    if (duplicatesToDelete.isNotEmpty || obligationsToReset.isNotEmpty || obligationsToSettle.isNotEmpty) {
       final cleanupBatch = _firestore.batch();
       for (final id in duplicatesToDelete) {
         cleanupBatch.delete(_collection.doc(id));
@@ -374,6 +450,17 @@ class ObligationRepository {
             'outstandingBalance': o.amount,
             'status': ObligationStatus.unpaid.name,
             'settledAt': FieldValue.delete(),
+            'updatedAt': Timestamp.fromDate(now),
+          });
+        }
+      }
+      for (final o in obligationsToSettle) {
+        if (!duplicatesToDelete.contains(o.id)) {
+          cleanupBatch.update(_collection.doc(o.id), {
+            'paidAmount': o.amount,
+            'outstandingBalance': 0.0,
+            'status': ObligationStatus.paid.name,
+            'settledAt': Timestamp.fromDate(now),
             'updatedAt': Timestamp.fromDate(now),
           });
         }
@@ -397,28 +484,29 @@ class ObligationRepository {
 
     final newObligations = <Map<String, dynamic>>[];
 
-    // 2. Source A: Active General Dues Levies from 'levies' collection
-    // Enforce: Only general monthly dues shared with all members in the organization
+    // 2. Source A: Active Levies from 'levies' collection
+    // Enforce: Collective obligations (specialLevy, projectContribution, emergencyContribution, registrationFee)
+    // and recurring monthly dues (monthlyDue).
+    // Note: New members only receive collective capital/emergency levies; historical recurring monthly dues before joining are strictly excluded.
     try {
-      Query leviesQuery =
-          _firestore.collection('levies').where('isActive', isEqualTo: true);
-      if (resolvedOrgId != null && resolvedOrgId.isNotEmpty) {
-        leviesQuery =
-            leviesQuery.where('organizationId', isEqualTo: resolvedOrgId);
-      }
-      final leviesSnap = await leviesQuery.get();
-      final allLevies =
-          leviesSnap.docs.map((doc) => LevyModel.fromFirestore(doc)).toList();
-
       for (final levy in allLevies) {
-        // Enforce: ONLY general dues shared with everyone
-        final isGeneralDue = levy.type == ObligationType.monthlyDue;
+        final isCollectiveObligation =
+            levy.type == ObligationType.specialLevy ||
+            levy.type == ObligationType.projectContribution ||
+            levy.type == ObligationType.emergencyContribution ||
+            levy.type == ObligationType.registrationFee;
+        final isMonthlyDue = levy.type == ObligationType.monthlyDue;
+
+        if (!isCollectiveObligation && !isMonthlyDue) {
+          continue;
+        }
+
         final targetGroupLower = levy.targetGroup?.trim().toLowerCase();
         final isSharedWithAll = targetGroupLower == null ||
             targetGroupLower.isEmpty ||
             targetGroupLower == 'all';
 
-        if (!isGeneralDue || !isSharedWithAll) {
+        if (!isSharedWithAll) {
           continue;
         }
 
@@ -439,6 +527,34 @@ class ObligationRepository {
           continue;
         }
 
+        // Standing-based eligibility:
+        // Rule: A new member NEVER receives monthly dues created before their registration/joined date.
+        // They only receive Special Levy, Project Contribution, Emergency Contribution, and Registration Fee.
+        if (resolvedStanding == MemberDuesStanding.newMember && isMonthlyDue) {
+          final wasCreatedBeforeJoined =
+              levy.createdAt.isBefore(effectiveJoinedDate);
+          final isDueBeforeJoined = levy.dueDate.isBefore(
+            DateTime(effectiveJoinedDate.year, effectiveJoinedDate.month,
+                effectiveJoinedDate.day),
+          );
+          if (wasCreatedBeforeJoined || isDueBeforeJoined) {
+            continue; // Exclude past monthly dues for new members
+          }
+        }
+
+        final double amount = levy.amountPerMember;
+        final bool shouldMarkCleared = resolvedStanding ==
+                MemberDuesStanding.cleared &&
+            (levy.dueDate.isBefore(now) || levy.createdAt.isBefore(now));
+
+        final double paidAmount = shouldMarkCleared ? amount : 0.0;
+        final double outstanding = shouldMarkCleared ? 0.0 : amount;
+        final String status = shouldMarkCleared
+            ? ObligationStatus.paid.name
+            : ObligationStatus.unpaid.name;
+        final Timestamp? settledAt =
+            shouldMarkCleared ? Timestamp.fromDate(now) : null;
+
         existingLevyIds.add(levy.id);
         existingTitles.add(normTitle);
 
@@ -452,12 +568,12 @@ class ObligationRepository {
           'type': levy.type.name,
           'title': levy.title,
           'description': levy.description,
-          'amount': levy.amountPerMember,
-          'paidAmount': 0.0,
-          'outstandingBalance': levy.amountPerMember,
-          'status': ObligationStatus.unpaid.name,
+          'amount': amount,
+          'paidAmount': paidAmount,
+          'outstandingBalance': outstanding,
+          'status': status,
           'dueDate': Timestamp.fromDate(levy.dueDate),
-          'settledAt': null,
+          'settledAt': settledAt,
           'createdAt': Timestamp.fromDate(now),
           'updatedAt': Timestamp.fromDate(now),
           'scope': levy.scope,
@@ -505,6 +621,32 @@ class ObligationRepository {
       final template = group.first;
       if (template.type != ObligationType.monthlyDue) continue;
 
+      // Standing-based eligibility: A new member must never inherit historical monthly dues from other members
+      if (resolvedStanding == MemberDuesStanding.newMember) {
+        final wasCreatedBeforeJoined =
+            template.createdAt.isBefore(effectiveJoinedDate);
+        final isDueBeforeJoined = template.dueDate.isBefore(
+          DateTime(effectiveJoinedDate.year, effectiveJoinedDate.month,
+              effectiveJoinedDate.day),
+        );
+        if (wasCreatedBeforeJoined || isDueBeforeJoined) {
+          continue; // Skip historical monthly dues for new member
+        }
+      }
+
+      final bool shouldMarkCleared = resolvedStanding ==
+              MemberDuesStanding.cleared &&
+          (template.dueDate.isBefore(now) || template.createdAt.isBefore(now));
+
+      final double amount = template.amount;
+      final double paidAmount = shouldMarkCleared ? amount : 0.0;
+      final double outstanding = shouldMarkCleared ? 0.0 : amount;
+      final String status = shouldMarkCleared
+          ? ObligationStatus.paid.name
+          : ObligationStatus.unpaid.name;
+      final Timestamp? settledAt =
+          shouldMarkCleared ? Timestamp.fromDate(now) : null;
+
       existingTitles.add(normTitle);
       if (template.levyId.isNotEmpty) existingLevyIds.add(template.levyId);
 
@@ -517,12 +659,12 @@ class ObligationRepository {
         'type': ObligationType.monthlyDue.name,
         'title': template.title,
         'description': template.description,
-        'amount': template.amount,
-        'paidAmount': 0.0,
-        'outstandingBalance': template.amount,
-        'status': ObligationStatus.unpaid.name,
+        'amount': amount,
+        'paidAmount': paidAmount,
+        'outstandingBalance': outstanding,
+        'status': status,
         'dueDate': Timestamp.fromDate(template.dueDate),
-        'settledAt': null,
+        'settledAt': settledAt,
         'createdAt': Timestamp.fromDate(now),
         'updatedAt': Timestamp.fromDate(now),
         'scope': template.scope,
