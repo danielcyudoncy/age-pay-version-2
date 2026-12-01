@@ -176,6 +176,50 @@ class _AdminConsoleTab extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              if (data.pendingLicenseReviews > 0) ...[
+                _ActionAlertCard(
+                  icon: Icons.receipt_long_rounded,
+                  color: Colors.amber,
+                  title:
+                      '${data.pendingLicenseReviews} License Payment${data.pendingLicenseReviews == 1 ? '' : 's'} Pending Review',
+                  subtitle:
+                      'An organisation submitted annual license transfer proof awaiting Super Admin verification & activation.',
+                  actionLabel: 'Review & Activate',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const OrganizationManagementScreen(
+                          initialStatusFilter: 'License Pending',
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (data.pendingOrgVerifications > 0) ...[
+                _ActionAlertCard(
+                  icon: Icons.shield_outlined,
+                  color: Colors.blue,
+                  title:
+                      '${data.pendingOrgVerifications} Organisation${data.pendingOrgVerifications == 1 ? '' : 's'} Awaiting Verification',
+                  subtitle:
+                      'Newly registered community associations are waiting for platform compliance approval.',
+                  actionLabel: 'Verify Now',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const OrganizationManagementScreen(
+                          initialStatusFilter: 'Pending Review',
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
               _buildMembershipCard(context, theme, currentOrg),
               const SizedBox(height: 20),
               SingleChildScrollView(
@@ -238,7 +282,7 @@ class _AdminConsoleTab extends ConsumerWidget {
                       ),
                       const SizedBox(width: 12),
                       AdminMetricCard(
-                        label: 'Pending',
+                        label: 'Pending Users',
                         value: data.pendingApprovals.toString(),
                         icon: Icons.pending_actions,
                         color: Colors.orange,
@@ -248,6 +292,23 @@ class _AdminConsoleTab extends ConsumerWidget {
                             MaterialPageRoute(
                               builder: (_) =>
                                   const AdminUsersScreen(filterPending: true),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 12),
+                      AdminMetricCard(
+                        label: 'License Proofs',
+                        value: data.pendingLicenseReviews.toString(),
+                        icon: Icons.verified_user_outlined,
+                        color: Colors.amber,
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const OrganizationManagementScreen(
+                                initialStatusFilter: 'License Pending',
+                              ),
                             ),
                           );
                         },
@@ -576,6 +637,105 @@ class _AdminConsoleTab extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ActionAlertCard extends StatelessWidget {
+  final IconData icon;
+  final MaterialColor color;
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onTap;
+
+  const _ActionAlertCard({
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final statusColor = AppTheme.statusColor(context, color);
+    final statusBg = AppTheme.statusBg(context, color);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: statusBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: statusColor.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: statusColor, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: statusColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.onSurface(context),
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: SizedBox(
+              height: 32,
+              child: FilledButton.tonal(
+                onPressed: onTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: statusColor.withValues(alpha: 0.16),
+                  foregroundColor: statusColor,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  visualDensity: VisualDensity.compact,
+                ),
+                child: Text(
+                  actionLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

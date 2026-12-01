@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/enums.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../admin/views/organization_management_screen.dart';
 import '../../auth/controllers/auth_provider.dart';
 import '../../auth/models/user_model.dart';
 import '../../meetings/controllers/meeting_provider.dart';
@@ -10,6 +11,7 @@ import '../../meetings/views/meeting_detail_screen.dart';
 import '../../meetings/views/meeting_list_screen.dart';
 import '../../payments/views/make_payment_screen.dart';
 import '../../secretary/views/member_announcements_screen.dart';
+import '../../settings/views/annual_license_screen.dart';
 import '../controllers/notification_provider.dart';
 import '../models/notification_model.dart';
 import '../widgets/notification_widgets.dart';
@@ -31,6 +33,28 @@ class NotificationsScreen extends ConsumerWidget {
         notification.payload!.isNotEmpty &&
         isExecutive) {
       _showApprovalSheet(context, ref, notification.payload!);
+    } else if (notification.type == 'license_payment' &&
+        currentUser.role == UserRole.superAdmin) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const OrganizationManagementScreen(
+            initialStatusFilter: 'License Pending',
+          ),
+        ),
+      );
+    } else if (notification.type == 'license_approved' ||
+        notification.type == 'license_rejected') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AnnualLicenseScreen(
+            organizationId: notification.organizationId.isNotEmpty
+                ? notification.organizationId
+                : null,
+          ),
+        ),
+      );
     } else {
       _showNotificationDetail(context, ref, notification);
     }

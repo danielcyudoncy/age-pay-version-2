@@ -224,6 +224,7 @@ class _LicenseVerificationDialogState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final org = widget.organization;
+    final systemSettings = ref.watch(systemSettingsStreamProvider).valueOrNull;
     final currencyFormatter = NumberFormat.currency(
       symbol: '₦',
       decimalDigits: 0,
@@ -231,7 +232,10 @@ class _LicenseVerificationDialogState
 
     final amountText = org.licensePaymentAmount != null
         ? currencyFormatter.format(org.licensePaymentAmount)
-        : '₦35,000';
+        : 'Not specified';
+    final expectedFeeText = systemSettings != null
+        ? currencyFormatter.format(systemSettings.annualLicenseFee)
+        : null;
 
     final reference = org.licensePaymentReference?.isNotEmpty == true
         ? org.licensePaymentReference!
@@ -347,8 +351,17 @@ class _LicenseVerificationDialogState
                             'Amount Transferred',
                             amountText,
                             isBold: true,
-                            valueColor: theme.colorScheme.primary,
+                            valueColor: org.licensePaymentAmount != null
+                                ? theme.colorScheme.primary
+                                : theme.colorScheme.onSurfaceVariant,
                           ),
+                          if (expectedFeeText != null) ...[
+                            const Divider(height: 14),
+                            _buildDetailRow(
+                              'Configured Annual Fee',
+                              expectedFeeText,
+                            ),
+                          ],
                           const Divider(height: 14),
                           _buildDetailRow('Sending Bank', bankName),
                           const Divider(height: 14),

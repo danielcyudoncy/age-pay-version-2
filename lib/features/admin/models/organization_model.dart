@@ -35,7 +35,12 @@ class OrganizationModel {
   final String? licensePaymentBank;
   final double? licensePaymentAmount;
   final DateTime? licenseSubmittedAt;
+  final String? licenseSubmittedBy;
   final String? licenseVerifiedBy;
+  final DateTime? licenseApprovedAt;
+  final String? licenseRejectionReason;
+  final String? licenseRejectedBy;
+  final DateTime? licenseRejectedAt;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -74,7 +79,12 @@ class OrganizationModel {
     this.licensePaymentBank,
     this.licensePaymentAmount,
     this.licenseSubmittedAt,
+    this.licenseSubmittedBy,
     this.licenseVerifiedBy,
+    this.licenseApprovedAt,
+    this.licenseRejectionReason,
+    this.licenseRejectedBy,
+    this.licenseRejectedAt,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -86,6 +96,16 @@ class OrganizationModel {
   bool get isPendingVerification => verificationStatus == 'pending_verification';
   bool get isLicensePendingVerification =>
       subscriptionStatus == 'pending_verification';
+
+  /// True if the most recent license payment submission was rejected by SuperAdmin
+  /// and the organization has not yet re-submitted a new payment proof.
+  bool get isLicenseRejected =>
+      subscriptionStatus == 'expired' &&
+      licenseRejectedAt != null &&
+      (licenseApprovedAt == null ||
+          licenseRejectedAt!.isAfter(licenseApprovedAt!)) &&
+      (licenseSubmittedAt == null ||
+          licenseRejectedAt!.isAfter(licenseSubmittedAt!));
 
   /// True if the current license or trial period is active (before expiry date)
   /// or pending verification of a submitted renewal slip.
@@ -197,7 +217,16 @@ class OrganizationModel {
       licenseSubmittedAt: data['licenseSubmittedAt'] != null
           ? _parseDate(data['licenseSubmittedAt'])
           : null,
+      licenseSubmittedBy: data['licenseSubmittedBy'] as String?,
       licenseVerifiedBy: data['licenseVerifiedBy'] as String?,
+      licenseApprovedAt: data['licenseApprovedAt'] != null
+          ? _parseDate(data['licenseApprovedAt'])
+          : null,
+      licenseRejectionReason: data['licenseRejectionReason'] as String?,
+      licenseRejectedBy: data['licenseRejectedBy'] as String?,
+      licenseRejectedAt: data['licenseRejectedAt'] != null
+          ? _parseDate(data['licenseRejectedAt'])
+          : null,
       createdAt: _parseDate(data['createdAt']),
       updatedAt: _parseDate(data['updatedAt']),
     );
@@ -246,7 +275,15 @@ class OrganizationModel {
         'licensePaymentAmount': licensePaymentAmount,
       if (licenseSubmittedAt != null)
         'licenseSubmittedAt': Timestamp.fromDate(licenseSubmittedAt!),
+      if (licenseSubmittedBy != null) 'licenseSubmittedBy': licenseSubmittedBy,
       if (licenseVerifiedBy != null) 'licenseVerifiedBy': licenseVerifiedBy,
+      if (licenseApprovedAt != null)
+        'licenseApprovedAt': Timestamp.fromDate(licenseApprovedAt!),
+      if (licenseRejectionReason != null)
+        'licenseRejectionReason': licenseRejectionReason,
+      if (licenseRejectedBy != null) 'licenseRejectedBy': licenseRejectedBy,
+      if (licenseRejectedAt != null)
+        'licenseRejectedAt': Timestamp.fromDate(licenseRejectedAt!),
       'createdAt': Timestamp.fromDate(createdAt),
       'updatedAt': Timestamp.fromDate(updatedAt),
     };
@@ -293,7 +330,12 @@ class OrganizationModel {
     String? licensePaymentBank,
     double? licensePaymentAmount,
     DateTime? licenseSubmittedAt,
+    String? licenseSubmittedBy,
     String? licenseVerifiedBy,
+    DateTime? licenseApprovedAt,
+    String? licenseRejectionReason,
+    String? licenseRejectedBy,
+    DateTime? licenseRejectedAt,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -338,7 +380,13 @@ class OrganizationModel {
       licensePaymentBank: licensePaymentBank ?? this.licensePaymentBank,
       licensePaymentAmount: licensePaymentAmount ?? this.licensePaymentAmount,
       licenseSubmittedAt: licenseSubmittedAt ?? this.licenseSubmittedAt,
+      licenseSubmittedBy: licenseSubmittedBy ?? this.licenseSubmittedBy,
       licenseVerifiedBy: licenseVerifiedBy ?? this.licenseVerifiedBy,
+      licenseApprovedAt: licenseApprovedAt ?? this.licenseApprovedAt,
+      licenseRejectionReason:
+          licenseRejectionReason ?? this.licenseRejectionReason,
+      licenseRejectedBy: licenseRejectedBy ?? this.licenseRejectedBy,
+      licenseRejectedAt: licenseRejectedAt ?? this.licenseRejectedAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

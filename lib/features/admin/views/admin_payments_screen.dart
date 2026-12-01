@@ -3,23 +3,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../core/constants/enums.dart';
 import '../../../core/theme/app_theme.dart';
+import '../controllers/admin_provider.dart';
+import '../models/license_payment_model.dart';
+import '../models/organization_model.dart';
+import '../widgets/license_verification_dialog.dart';
 import '../../payments/models/payment_model.dart';
 import '../../payments/views/transfer_proof_screen.dart';
 import '../../dashboard/controllers/treasurer_dashboard_provider.dart';
 
 class AdminPaymentsScreen extends ConsumerStatefulWidget {
   final bool filterPendingOnly;
+  final int initialTabIndex;
 
   const AdminPaymentsScreen({
     super.key,
     this.filterPendingOnly = false,
+    this.initialTabIndex = 0,
   });
 
   @override
   ConsumerState<AdminPaymentsScreen> createState() => _AdminPaymentsScreenState();
 }
 
-class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
+class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   final _searchController = TextEditingController();
   String _query = '';
   String _statusFilter = 'All'; // 'All', 'Approved', 'Pending', 'Rejected'
@@ -28,6 +36,11 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTabIndex,
+    );
     if (widget.filterPendingOnly) {
       _statusFilter = 'Pending';
     }
@@ -35,6 +48,7 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
 
   @override
   void dispose() {
+    _tabController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -43,8 +57,16 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final paymentsAsync = ref.watch(allPaymentsStreamProvider);
+    final licensePaymentsAsync = ref.watch(allLicensePaymentsStreamProvider);
+    final orgsAsync = ref.watch(organizationsStreamProvider);
+    final systemSettingsAsync = ref.watch(systemSettingsStreamProvider);
     final currency = NumberFormat.currency(symbol: '₦', decimalDigits: 0);
     final dateFormat = DateFormat('MMM d, yyyy • h:mm a');
+
+    final pendingLicenseCount =
+        (orgsAsync.valueOrNull ?? [])
+            .where((o) => o.isLicensePendingVerification)
+            .length;
 
     return Scaffold(
       appBar: AppBar(
@@ -53,11 +75,53 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh Ledger',
-            onPressed: () => ref.invalidate(allPaymentsStreamProvider),
+            onPressed: () {
+              ref.invalidate(allPaymentsStreamProvider);
+              ref.invalidate(allLicensePaymentsStreamProvider);
+              ref.invalidate(organizationsStreamProvider);
+            },
           ),
         ],
+        bottom: TabBar(
+          controller: _tabController,
+          tabs: [
+            const Tab(text: 'Member Collections'),
+            Tab(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('License Renewals'),
+                  if (pendingLicenseCount > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.amber.shade700,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '$pendingLicenseCount',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
-      body: paymentsAsync.when(
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          paymentsAsync.when(
         data: (allPayments) {
           final approvedPayments = allPayments.where(
             (p) => p.status == PaymentStatus.approved,
@@ -391,6 +455,15 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
           ),
         ),
       ),
+          _LicenseRenewalsTab(
+            licensePaymentsAsync: licensePaymentsAsync,
+            orgsAsync: orgsAsync,
+            defaultLicenseFee: systemSettingsAsync.valueOrNull?.annualLicenseFee,
+            currency: currency,
+            dateFormat: dateFormat,
+          ),
+        ],
+      ),
     );
   }
 
@@ -628,6 +701,276 @@ class _AdminPaymentsScreenState extends ConsumerState<AdminPaymentsScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _LicenseRenewalsTab extends StatelessWidget {
+  final AsyncValue<List<LicensePaymentModel>> licensePaymentsAsync;
+  final AsyncValue<List<OrganizationModel>> orgsAsync;
+  final double? defaultLicenseFee;
+  final NumberFormat currency;
+  final DateFormat dateFormat;
+
+  const _LicenseRenewalsTab({
+    required this.licensePaymentsAsync,
+    required this.orgsAsync,
+    this.defaultLicenseFee,
+    required this.currency,
+    required this.dateFormat,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final orgs = orgsAsync.valueOrNull ?? [];
+    final orgMap = {for (final o in orgs) o.id: o};
+
+    return licensePaymentsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (err, _) => Center(child: Text('Error loading license renewals: $err')),
+      data: (ledgerRecords) {
+        // Include any orgs that submitted license proofs prior to license_payments collection
+        final recordedOrgIdsPending = ledgerRecords
+            .where((r) => r.isPending)
+            .map((r) => r.organizationId)
+            .toSet();
+        final legacyPending = orgs
+            .where(
+              (o) =>
+                  o.isLicensePendingVerification &&
+                  !recordedOrgIdsPending.contains(o.id),
+            )
+            .map(
+              (o) => LicensePaymentModel(
+                id: 'legacy_${o.id}',
+                organizationId: o.id,
+                organizationName: o.name,
+                amount: o.licensePaymentAmount ?? defaultLicenseFee ?? 0.0,
+                bankName: o.licensePaymentBank ?? '',
+                reference: o.licensePaymentReference ?? '',
+                proofUrl: o.licenseProofUrl ?? '',
+                status: 'pending',
+                submittedBy: o.licenseSubmittedBy ?? 'Executive',
+                createdBy: o.licenseSubmittedBy ?? 'Executive',
+                createdAt: o.licenseSubmittedAt ?? o.updatedAt,
+                updatedAt: o.updatedAt,
+              ),
+            )
+            .toList();
+
+        final combined = [...legacyPending, ...ledgerRecords]
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+        if (combined.isEmpty) {
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.verified_user_outlined,
+                  size: 48,
+                  color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'No license renewal submissions yet',
+                  style: TextStyle(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return ListView.builder(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            MediaQuery.paddingOf(context).bottom + 24,
+          ),
+          itemCount: combined.length,
+          itemBuilder: (context, index) {
+            final item = combined[index];
+            final org = orgMap[item.organizationId];
+            final (statusColor, statusBg, statusLabel) = switch (item.status) {
+              'approved' => (
+                  AppTheme.statusColor(context, Colors.green),
+                  AppTheme.statusBg(context, Colors.green),
+                  'Approved',
+                ),
+              'rejected' => (
+                  AppTheme.statusColor(context, Colors.red),
+                  AppTheme.statusBg(context, Colors.red),
+                  'Rejected',
+                ),
+              _ => (
+                  AppTheme.statusColor(context, Colors.amber),
+                  AppTheme.statusBg(context, Colors.amber),
+                  'Pending Review',
+                ),
+            };
+
+            return Card(
+              margin: const EdgeInsets.only(bottom: 12),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: item.isPending
+                      ? statusColor.withValues(alpha: 0.45)
+                      : theme.colorScheme.outlineVariant.withValues(alpha: 0.6),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        CircleAvatar(
+                          radius: 18,
+                          backgroundColor: statusBg,
+                          child: Icon(
+                            Icons.business_rounded,
+                            size: 18,
+                            color: statusColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.organizationName.isNotEmpty
+                                    ? item.organizationName
+                                    : (org?.name ?? 'Organisation'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${item.bankName.isNotEmpty ? item.bankName : 'Bank Transfer'} • Ref: ${item.reference.isNotEmpty ? item.reference : 'N/A'}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              item.amount > 0
+                                  ? currency.format(item.amount)
+                                  : 'Not specified',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: statusColor,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: statusColor.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: Text(
+                                statusLabel,
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: statusColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    const Divider(height: 1),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 12,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '${dateFormat.format(item.createdAt)} • By ${item.submittedBy}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (org != null && item.isPending)
+                          FilledButton.tonal(
+                            onPressed: () => LicenseVerificationDialog.show(
+                              context,
+                              organization: org,
+                            ),
+                            style: FilledButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              backgroundColor: statusBg,
+                              foregroundColor: statusColor,
+                            ),
+                            child: const Text(
+                              'Review & Activate',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (item.isRejected &&
+                        item.rejectionReason != null &&
+                        item.rejectionReason!.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        'Reason: ${item.rejectionReason}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: AppTheme.statusColor(context, Colors.red),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

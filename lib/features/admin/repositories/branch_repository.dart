@@ -46,6 +46,16 @@ class BranchRepository {
     return null;
   }
 
+  Stream<BranchModel?> streamBranchById(String id) {
+    if (id.isEmpty) return Stream.value(null);
+    return _collection.doc(id).snapshots().map((doc) {
+      if (doc.exists && doc.data() != null) {
+        return BranchModel.fromFirestore(doc);
+      }
+      return null;
+    });
+  }
+
   Future<String> createBranch(BranchModel branch) async {
     final docRef = _collection.doc();
     final newBranch = branch.copyWith(

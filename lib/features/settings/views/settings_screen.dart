@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:flutter/services.dart';
 import '../../auth/controllers/auth_provider.dart';
+import '../../auth/models/user_model.dart';
 import '../../admin/controllers/admin_provider.dart';
+import '../../admin/widgets/edit_branch_bank_dialog.dart';
 import '../../admin/widgets/edit_organization_bank_dialog.dart';
 import '../../admin/widgets/system_reset_dialog.dart';
 import '../../../core/constants/enums.dart';
@@ -30,16 +32,16 @@ class SettingsScreen extends ConsumerWidget {
           MediaQuery.paddingOf(context).bottom + 32,
         ),
         children: [
-          _SectionHeader(title: 'Organisation Account', icon: Icons.account_balance_outlined),
+          _SectionHeader(
+            title: 'Organisation & Branch Accounts',
+            icon: Icons.account_balance_outlined,
+          ),
+          if (user?.branchId != null && user!.branchId!.isNotEmpty) ...[
+            const _BranchBankCard(),
+            const SizedBox(height: 12),
+          ],
           const _OrganizationBankCard(),
-          if (user != null &&
-              (user.role == UserRole.treasurer ||
-                  user.role == UserRole.viceTreasurer ||
-                  user.role == UserRole.president ||
-                  user.role == UserRole.vicePresident ||
-                  user.role == UserRole.superAdmin ||
-                  user.role == UserRole.financialSecretary ||
-                  user.role == UserRole.secretary)) ...[
+          if (_canManageReceivingAccounts(user)) ...[
             const SizedBox(height: 20),
             _SectionHeader(
               title: 'Annual Software License',
@@ -313,6 +315,268 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
+bool _canManageReceivingAccounts(UserModel? user) {
+  return user != null &&
+      (user.role == UserRole.treasurer ||
+          user.role == UserRole.viceTreasurer ||
+          user.role == UserRole.president ||
+          user.role == UserRole.vicePresident ||
+          user.role == UserRole.superAdmin ||
+          user.role == UserRole.financialSecretary ||
+          user.role == UserRole.secretary);
+}
+
+class _BranchBankCard extends ConsumerWidget {
+  const _BranchBankCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final branchAsync = ref.watch(currentBranchProvider);
+    final org = ref.watch(currentOrganizationProvider).valueOrNull;
+    final user = ref.watch(authProvider).valueOrNull;
+    final canEdit = _canManageReceivingAccounts(user);
+
+    return branchAsync.when(
+      loading: () => const Card(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Center(
+            child: SizedBox(
+              height: 24,
+              width: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        ),
+      ),
+      error: (_, _) => const SizedBox.shrink(),
+      data: (branch) {
+        if (branch == null) return const SizedBox.shrink();
+
+        final hasBranchAccount = branch.accountNumber != null &&
+            branch.accountNumber!.trim().isNotEmpty;
+        final bankName = (branch.bankName?.isNotEmpty == true)
+            ? branch.bankName!
+            : 'Not configured';
+        final accountNumber =
+            hasBranchAccount ? branch.accountNumber! : 'Not configured';
+        final accountName = (branch.accountName?.isNotEmpty == true)
+            ? branch.accountName!
+            : branch.name;
+        final hasOrgFallback = org?.accountNumber?.isNotEmpty == true;
+
+        return Card(
+          elevation: 2,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: theme.colorScheme.secondary.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Icon(
+                        Icons.location_city_outlined,
+                        color: theme.colorScheme.secondary,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Branch Receiving Bank',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '${branch.name} • Branch dues account',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (canEdit)
+                      IconButton.filledTonal(
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        tooltip: 'Edit Branch Bank Details',
+                        onPressed: () {
+                          EditBranchBankDialog.show(
+                            context,
+                            branch,
+                            organizationName: org?.name,
+                          );
+                        },
+                      ),
+                  ],
+                ),
+                const Divider(height: 24),
+                if (hasBranchAccount) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'BANK NAME',
+                              style: TextStyle(
+                                fontSize: 10,
+                                letterSpacing: 0.8,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              bankName,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: accountNumber));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Row(
+                                children: [
+                                  const Icon(Icons.check_circle,
+                                      color: Colors.white, size: 18),
+                                  const SizedBox(width: 8),
+                                  Text('Account number copied: $accountNumber'),
+                                ],
+                              ),
+                              behavior: SnackBarBehavior.floating,
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.copy, size: 14),
+                        label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 0,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'ACCOUNT NUMBER',
+                    style: TextStyle(
+                      fontSize: 10,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    accountNumber,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.5,
+                      fontFamily: 'monospace',
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'ACCOUNT NAME',
+                    style: TextStyle(
+                      fontSize: 10,
+                      letterSpacing: 0.8,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    accountName,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ] else ...[
+                  Text(
+                    'No dedicated branch bank configured',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    hasOrgFallback
+                        ? 'Currently using the central organisation account (${org!.bankName ?? ''} • ${org.accountNumber}) as fallback.'
+                        : 'Configure a branch bank account so members of ${branch.name} can pay local dues directly.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (canEdit) ...[
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        EditBranchBankDialog.show(
+                          context,
+                          branch,
+                          organizationName: org?.name,
+                        );
+                      },
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: Text(
+                        hasBranchAccount
+                            ? 'Edit Branch Bank Details'
+                            : 'Configure Branch Bank Account',
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _OrganizationBankCard extends ConsumerWidget {
   const _OrganizationBankCard();
 
@@ -322,14 +586,7 @@ class _OrganizationBankCard extends ConsumerWidget {
     final orgAsync = ref.watch(currentOrganizationProvider);
     final user = ref.watch(authProvider).valueOrNull;
 
-    final canEdit = user != null &&
-        (user.role == UserRole.treasurer ||
-            user.role == UserRole.viceTreasurer ||
-            user.role == UserRole.president ||
-            user.role == UserRole.vicePresident ||
-            user.role == UserRole.superAdmin ||
-            user.role == UserRole.financialSecretary ||
-            user.role == UserRole.secretary);
+    final canEdit = _canManageReceivingAccounts(user);
 
     return orgAsync.when(
       loading: () => const Card(

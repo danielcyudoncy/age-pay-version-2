@@ -7,8 +7,10 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:intl/intl.dart';
 // path package not needed – using DateTime-based file names
 import '../../../core/constants/enums.dart';
+import '../../admin/controllers/admin_provider.dart';
 import '../../auth/controllers/auth_provider.dart';
 import '../../national/controllers/national_provider.dart';
+import '../../settings/widgets/read_only_license_dialog.dart';
 import '../models/expense_model.dart';
 import '../controllers/expense_provider.dart';
 
@@ -130,6 +132,14 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
   }
 
   Future<void> _save() async {
+    final org = ref.read(currentOrganizationProvider).valueOrNull;
+    if (org != null && org.isReadOnly) {
+      ReadOnlyLicenseDialog.show(
+        context,
+        actionName: _isEditing ? 'updating an expense' : 'recording an expense',
+      );
+      return;
+    }
     if (!_formKey.currentState!.validate()) return;
 
     setState(() {

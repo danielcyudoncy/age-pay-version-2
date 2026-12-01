@@ -1,19 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../controllers/admin_provider.dart';
 import '../models/branch_model.dart';
 import '../../national/controllers/national_provider.dart';
 import '../services/bank_verification_service.dart';
 
 class EditBranchBankDialog extends ConsumerStatefulWidget {
   final BranchModel branch;
+  final String? organizationName;
 
-  const EditBranchBankDialog({super.key, required this.branch});
+  const EditBranchBankDialog({
+    super.key,
+    required this.branch,
+    this.organizationName,
+  });
 
-  static Future<bool?> show(BuildContext context, BranchModel branch) {
+  static Future<bool?> show(
+    BuildContext context,
+    BranchModel branch, {
+    String? organizationName,
+  }) {
     return showDialog<bool>(
       context: context,
-      builder: (_) => EditBranchBankDialog(branch: branch),
+      builder: (_) => EditBranchBankDialog(
+        branch: branch,
+        organizationName: organizationName,
+      ),
     );
   }
 
@@ -54,10 +67,17 @@ class _EditBranchBankDialogState extends ConsumerState<EditBranchBankDialog> {
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
+    final matchTargetName = [
+      if (widget.organizationName != null &&
+          widget.organizationName!.trim().isNotEmpty)
+        widget.organizationName!.trim(),
+      widget.branch.name,
+    ].join(' ');
+
     final matchResult = BankVerificationService.verifyAccount(
       bankName: _bankNameController.text.trim(),
       accountNumber: _accountNumberController.text.trim(),
-      organizationName: widget.branch.name,
+      organizationName: matchTargetName,
       accountName: _accountNameController.text.trim(),
     );
     if (!matchResult.isApproved) {
@@ -81,6 +101,9 @@ class _EditBranchBankDialogState extends ConsumerState<EditBranchBankDialog> {
             accountNumber: _accountNumberController.text.trim(),
             accountName: _accountNameController.text.trim(),
           );
+
+      ref.invalidate(branchesStreamFamily(widget.branch.organizationId));
+      ref.invalidate(currentBranchProvider);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/enums.dart';
 import '../../auth/controllers/auth_provider.dart';
 import '../controllers/admin_provider.dart';
+import 'edit_branch_bank_dialog.dart';
 import 'edit_organization_bank_dialog.dart';
 
 class ReceivingAccountDetailsDialog extends ConsumerWidget {
@@ -20,6 +21,7 @@ class ReceivingAccountDetailsDialog extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final orgAsync = ref.watch(currentOrganizationProvider);
+    final branch = ref.watch(currentBranchProvider).valueOrNull;
     final user = ref.watch(authProvider).valueOrNull;
 
     final canEdit =
@@ -433,7 +435,73 @@ class ReceivingAccountDetailsDialog extends ConsumerWidget {
                     ),
                   ],
 
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
+
+                  if (branch != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest
+                            .withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: theme.colorScheme.outlineVariant
+                              .withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.location_city_outlined,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${branch.name} Branch Bank',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  branch.accountNumber?.trim().isNotEmpty == true
+                                      ? '${branch.bankName ?? ''} • ${branch.accountNumber}'
+                                      : 'Not configured (using central org account)',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (canEdit)
+                            TextButton(
+                              onPressed: () {
+                                Navigator.of(context).pop();
+                                EditBranchBankDialog.show(
+                                  context,
+                                  branch,
+                                  organizationName: org.name,
+                                );
+                              },
+                              child: Text(
+                                branch.accountNumber?.trim().isNotEmpty == true
+                                    ? 'Edit'
+                                    : 'Set Up',
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
 
                   // Actions
                   Row(
