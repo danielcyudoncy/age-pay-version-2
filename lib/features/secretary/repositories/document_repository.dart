@@ -21,14 +21,14 @@ class DocumentRepository {
     }
     return _collection
         .where('organizationId', isEqualTo: organizationId)
-        .orderBy('uploadedAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) =>
-              snapshot.docs
-                  .map((doc) => DocumentModel.fromFirestore(doc))
-                  .toList(),
-        );
+        .map((snapshot) {
+          final docs = snapshot.docs
+              .map((doc) => DocumentModel.fromFirestore(doc))
+              .toList();
+          docs.sort((a, b) => b.uploadedAt.compareTo(a.uploadedAt));
+          return docs;
+        });
   }
 
   Future<String> createDocument(DocumentModel document) async {

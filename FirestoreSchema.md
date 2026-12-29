@@ -664,7 +664,7 @@ organizations/
 
 ## Recommended Firestore Indexes
 
-Create composite indexes for:
+Repository streams filter by `organizationId` using single-field queries and perform secondary filtering and sorting in memory so screens load reliably even before composite indexes are built. `firestore.indexes.json` also tracks composite indexes for:
 
 ### Payments
 

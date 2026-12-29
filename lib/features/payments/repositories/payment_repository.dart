@@ -32,18 +32,19 @@ class PaymentRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection.where('status', isEqualTo: PaymentStatus.pending.name);
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection.where('status', isEqualTo: PaymentStatus.pending.name);
     return query
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final payments = snapshot.docs
               .map((doc) => PaymentModel.fromFirestore(doc))
-              .toList(),
-        )
+              .where((p) => p.status == PaymentStatus.pending)
+              .toList();
+          payments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return payments;
+        })
         .handleError((_) => <PaymentModel>[]);
   }
 
@@ -89,18 +90,18 @@ class PaymentRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection;
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
     return query
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final payments = snapshot.docs
               .map((doc) => PaymentModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          payments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return payments;
+        })
         .handleError((_) => <PaymentModel>[]);
   }
 }

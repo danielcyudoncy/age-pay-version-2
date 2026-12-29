@@ -27,20 +27,25 @@ class ReceiptRepository {
     DateTime end, {
     String? organizationId,
   }) {
-    Query query = _collection
-        .where('paymentDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('paymentDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection
+              .where('paymentDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+              .where('paymentDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
     return query
-        .orderBy('paymentDate', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final receipts = snapshot.docs
               .map((doc) => ReceiptModel.fromFirestore(doc))
-              .toList(),
-        );
+              .where(
+                (r) =>
+                    !r.paymentDate.isBefore(start) &&
+                    !r.paymentDate.isAfter(end),
+              )
+              .toList();
+          receipts.sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
+          return receipts;
+        });
   }
 
   Future<ReceiptModel?> getReceiptById(String id) async {

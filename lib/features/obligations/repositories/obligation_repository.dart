@@ -17,18 +17,18 @@ class ObligationRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection;
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
     return query
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final obligations = snapshot.docs
               .map((doc) => ObligationModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          obligations.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return obligations;
+        })
         .handleError((_) => <ObligationModel>[]);
   }
 

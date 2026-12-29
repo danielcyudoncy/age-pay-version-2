@@ -26,19 +26,18 @@ class MeetingRepository {
       if (FirebaseAuth.instance.currentUser == null) {
         return const Stream.empty();
       }
-      Query query = _collection;
-      if (organizationId != null && organizationId.isNotEmpty) {
-        query = query.where('organizationId', isEqualTo: organizationId);
-      }
+      final Query query = (organizationId != null && organizationId.isNotEmpty)
+          ? _collection.where('organizationId', isEqualTo: organizationId)
+          : _collection;
       return query
-          .orderBy('meetingDate', descending: true)
           .snapshots()
-          .map(
-            (snapshot) =>
-                snapshot.docs
-                    .map((doc) => MeetingModel.fromFirestore(doc))
-                    .toList(),
-          )
+          .map((snapshot) {
+            final meetings = snapshot.docs
+                .map((doc) => MeetingModel.fromFirestore(doc))
+                .toList();
+            meetings.sort((a, b) => b.meetingDate.compareTo(a.meetingDate));
+            return meetings;
+          })
           .handleError((_) => <MeetingModel>[]);
     } catch (_) {
       return const Stream.empty();

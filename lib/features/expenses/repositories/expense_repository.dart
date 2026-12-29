@@ -16,18 +16,18 @@ class ExpenseRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection;
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
     return query
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final expenses = snapshot.docs
               .map((doc) => ExpenseModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          expenses.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return expenses;
+        })
         .handleError((_) => <ExpenseModel>[]);
   }
 
@@ -85,20 +85,25 @@ class ExpenseRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection
-        .where('expenseDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('expenseDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection
+              .where('expenseDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
+              .where('expenseDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
     return query
-        .orderBy('expenseDate', descending: true)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final expenses = snapshot.docs
               .map((doc) => ExpenseModel.fromFirestore(doc))
-              .toList(),
-        )
+              .where(
+                (e) =>
+                    !e.expenseDate.isBefore(start) &&
+                    !e.expenseDate.isAfter(end),
+              )
+              .toList();
+          expenses.sort((a, b) => b.expenseDate.compareTo(a.expenseDate));
+          return expenses;
+        })
         .handleError((_) => <ExpenseModel>[]);
   }
 

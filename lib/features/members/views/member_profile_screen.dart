@@ -300,7 +300,7 @@ class MemberProfileScreen extends ConsumerWidget {
                       _ProfileInfoRow(
                         icon: Icons.badge,
                         label: 'Role',
-                        value: user.role.name.toUpperCase(),
+                        value: user.role.displayName,
                       ),
                     ],
                   ),

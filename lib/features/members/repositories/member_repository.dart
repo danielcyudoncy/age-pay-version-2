@@ -16,18 +16,19 @@ class MemberRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection.where('isActive', isEqualTo: true);
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection.where('isActive', isEqualTo: true);
     return query
-        .orderBy('createdAt', descending: false)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final members = snapshot.docs
               .map((doc) => MemberModel.fromFirestore(doc))
-              .toList(),
-        )
+              .where((m) => m.isActive)
+              .toList();
+          members.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return members;
+        })
         .handleError((_) => <MemberModel>[]);
   }
 
@@ -36,18 +37,18 @@ class MemberRepository {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    Query query = _collection;
-    if (organizationId != null && organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
-    }
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
     return query
-        .orderBy('createdAt', descending: false)
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final members = snapshot.docs
               .map((doc) => MemberModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          members.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          return members;
+        })
         .handleError((_) => <MemberModel>[]);
   }
 
@@ -228,22 +229,24 @@ class MemberRepository {
     String query, {
     String? organizationId,
   }) async {
-    Query firestoreQuery = _collection.where('isActive', isEqualTo: true);
-    if (organizationId != null && organizationId.isNotEmpty) {
-      firestoreQuery =
-          firestoreQuery.where('organizationId', isEqualTo: organizationId);
-    }
-    final snapshot = await firestoreQuery.orderBy('fullName').get();
+    final Query firestoreQuery =
+        (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection.where('isActive', isEqualTo: true);
+    final snapshot = await firestoreQuery.get();
 
     final queryLower = query.toLowerCase();
-    return snapshot.docs
+    final members = snapshot.docs
         .map((doc) => MemberModel.fromFirestore(doc))
         .where(
           (m) =>
-              m.fullName.toLowerCase().contains(queryLower) ||
-              m.email.toLowerCase().contains(queryLower) ||
-              m.phoneNumber.contains(query),
+              m.isActive &&
+              (m.fullName.toLowerCase().contains(queryLower) ||
+                  m.email.toLowerCase().contains(queryLower) ||
+                  m.phoneNumber.contains(query)),
         )
         .toList();
+    members.sort((a, b) => a.fullName.compareTo(b.fullName));
+    return members;
   }
 }
