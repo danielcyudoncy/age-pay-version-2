@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:cls/core/constants/enums.dart';
 import 'package:cls/features/auth/controllers/auth_provider.dart';
 import 'package:cls/features/auth/models/user_model.dart';
 import 'package:cls/features/secretary/controllers/document_provider.dart';
@@ -21,10 +22,19 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
   final _picker = ImagePicker();
   DocumentCategory _selectedCategory = DocumentCategory.otherDocuments;
 
+  bool _canManageDocuments(UserModel? user) {
+    if (user == null) return false;
+    return user.role == UserRole.superAdmin ||
+        user.role == UserRole.secretary ||
+        user.role == UserRole.viceSecretary ||
+        user.role == UserRole.publicRelationsOfficer;
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final user = authState.valueOrNull;
+    final canManage = _canManageDocuments(user);
     final orgId = user?.organizationId.isNotEmpty == true ? user!.organizationId : (user?.uid ?? '');
     final documentsAsync = ref.watch(documentsStreamProvider(orgId));
 
@@ -32,10 +42,11 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
       appBar: AppBar(
         title: const Text('Documents'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.upload_file),
-            onPressed: () => _showUploadDialog(context, user),
-          ),
+          if (canManage)
+            IconButton(
+              icon: const Icon(Icons.upload_file),
+              onPressed: () => _showUploadDialog(context, user),
+            ),
         ],
       ),
       body: documentsAsync.when(
@@ -109,11 +120,17 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     final descriptionController = TextEditingController();
     File? pickedFile;
     String pickedFileName = '';
+    bool isUploading = false;
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _DialogScope(
+        onDispose: () {
+          titleController.dispose();
+          descriptionController.dispose();
+        },
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Upload Document'),
           content: SingleChildScrollView(
             child: Column(
@@ -127,7 +144,7 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                   initialValue: _selectedCategory,
                   decoration: const InputDecoration(labelText: 'Category'),
                   items: DocumentCategory.values.map((c) => DropdownMenuItem(value: c, child: Text(c.name.replaceAll('_', ' ').toUpperCase()))).toList(),
-                  onChanged: (v) { if (v != null) setDialogState(() => _selectedCategory = v); },
+                  onChanged: isUploading ? null : (v) { if (v != null) setDialogState(() => _selectedCategory = v); },
                 ),
                 const SizedBox(height: 12),
                 if (pickedFile != null)
@@ -135,25 +152,29 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
                     child: ListTile(
                       title: Text(pickedFileName),
                       subtitle: const Text('Ready to upload'),
-                      trailing: IconButton(icon: const Icon(Icons.close), onPressed: () {
-                        setDialogState(() {
-                          pickedFile = null;
-                          pickedFileName = '';
-                        });
-                      }),
+                      trailing: isUploading
+                          ? null
+                          : IconButton(icon: const Icon(Icons.close), onPressed: () {
+                              setDialogState(() {
+                                pickedFile = null;
+                                pickedFileName = '';
+                              });
+                            }),
                     ),
                   )
                 else
                   OutlinedButton.icon(
-                    onPressed: () async {
-                      final picked = await _picker.pickImage(source: ImageSource.gallery);
-                      if (picked != null) {
-                        setDialogState(() {
-                          pickedFile = File(picked.path);
-                          pickedFileName = picked.name;
-                        });
-                      }
-                    },
+                    onPressed: isUploading
+                        ? null
+                        : () async {
+                            final picked = await _picker.pickImage(source: ImageSource.gallery);
+                            if (picked != null && ctx.mounted) {
+                              setDialogState(() {
+                                pickedFile = File(picked.path);
+                                pickedFileName = picked.name;
+                              });
+                            }
+                          },
                     icon: const Icon(Icons.upload_file),
                     label: const Text('Select File'),
                   ),
@@ -161,48 +182,60 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+              onPressed: isUploading ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             ElevatedButton(
-              onPressed: () async {
-                if (titleController.text.trim().isEmpty || pickedFile == null) return;
-                final targetOrgId = user.organizationId.isNotEmpty ? user.organizationId : user.uid;
-                final controller = ref.read(documentControllerProvider);
-                final doc = DocumentModel(
-                  id: '',
-                  organizationId: targetOrgId,
-                  title: titleController.text.trim(),
-                  description: descriptionController.text.trim(),
-                  category: _selectedCategory,
-                  fileUrl: '',
-                  fileName: pickedFileName,
-                  fileSize: 0,
-                  mimeType: 'image/jpeg',
-                  uploadedBy: user.uid,
-                  uploadedAt: DateTime.now(),
-                  updatedAt: DateTime.now(),
-                );
-                try {
-                  final docId = await controller.createDocument(doc);
-                  final result = await controller.uploadFile(docId, pickedFile!, pickedFileName);
-                  await controller.updateDocument(doc.copyWith(id: docId, fileUrl: result['url']!));
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  ref.invalidate(documentsStreamProvider(targetOrgId));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Document uploaded successfully')),
-                    );
-                  }
-                } catch (e) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Failed to upload document: $e')),
-                    );
-                  }
-                }
-              },
-              child: const Text('Upload'),
+              onPressed: isUploading
+                  ? null
+                  : () async {
+                      if (titleController.text.trim().isEmpty || pickedFile == null) return;
+                      setDialogState(() => isUploading = true);
+                      final targetOrgId = user.organizationId.isNotEmpty ? user.organizationId : user.uid;
+                      final controller = ref.read(documentControllerProvider);
+                      final doc = DocumentModel(
+                        id: '',
+                        organizationId: targetOrgId,
+                        title: titleController.text.trim(),
+                        description: descriptionController.text.trim(),
+                        category: _selectedCategory,
+                        fileUrl: '',
+                        fileName: pickedFileName,
+                        fileSize: 0,
+                        mimeType: 'image/jpeg',
+                        uploadedBy: user.uid,
+                        uploadedAt: DateTime.now(),
+                        updatedAt: DateTime.now(),
+                      );
+                      try {
+                        final docId = await controller.createDocument(doc);
+                        final result = await controller.uploadFile(docId, pickedFile!, pickedFileName);
+                        await controller.updateDocument(doc.copyWith(id: docId, fileUrl: result['url']!));
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        ref.invalidate(documentsStreamProvider(targetOrgId));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Document uploaded successfully')),
+                          );
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          setDialogState(() => isUploading = false);
+                        }
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Failed to upload document: $e')),
+                          );
+                        }
+                      }
+                    },
+              child: isUploading
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Upload'),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -241,4 +274,28 @@ class _DocumentsScreenState extends ConsumerState<DocumentsScreen> {
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
+}
+
+class _DialogScope extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onDispose;
+
+  const _DialogScope({
+    required this.child,
+    required this.onDispose,
+  });
+
+  @override
+  State<_DialogScope> createState() => _DialogScopeState();
+}
+
+class _DialogScopeState extends State<_DialogScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

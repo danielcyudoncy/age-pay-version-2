@@ -16,24 +16,43 @@ class SystemSettingsRepository {
 
   DocumentReference get _docRef => _firestore.collection(collection).doc(docId);
 
-  Stream<SystemSettingsModel> streamSettings() async* {
-    yield _cachedSettings;
+  Stream<SystemSettingsModel> streamSettings() {
+    late StreamController<SystemSettingsModel> controller;
+    StreamSubscription<SystemSettingsModel>? localSub;
+    StreamSubscription<DocumentSnapshot>? remoteSub;
 
-    // Listen to local stream updates
-    _localStreamController.stream.listen((settings) {
-      _cachedSettings = settings;
-    });
+    controller = StreamController<SystemSettingsModel>(
+      onListen: () {
+        controller.add(_cachedSettings);
 
-    try {
-      await for (final doc in _docRef.snapshots().handleError((_) {})) {
-        if (doc.exists && doc.data() != null) {
-          _cachedSettings = SystemSettingsModel.fromFirestore(doc);
-          yield _cachedSettings;
-        }
-      }
-    } catch (_) {
-      // Keep cached defaults on error
-    }
+        localSub = _localStreamController.stream.listen((settings) {
+          _cachedSettings = settings;
+          if (!controller.isClosed) {
+            controller.add(settings);
+          }
+        });
+
+        remoteSub = _docRef.snapshots().listen(
+          (doc) {
+            if (doc.exists && doc.data() != null) {
+              _cachedSettings = SystemSettingsModel.fromFirestore(doc);
+              if (!controller.isClosed) {
+                controller.add(_cachedSettings);
+              }
+            }
+          },
+          onError: (_) {
+            // Keep cached defaults on error
+          },
+        );
+      },
+      onCancel: () async {
+        await localSub?.cancel();
+        await remoteSub?.cancel();
+      },
+    );
+
+    return controller.stream;
   }
 
   Future<SystemSettingsModel> getSettings() async {

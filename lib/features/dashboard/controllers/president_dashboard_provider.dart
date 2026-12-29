@@ -34,13 +34,25 @@ final presidentMembersStreamProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = _isNationalScope(activeScope, user);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      return ref.watch(memberRepositoryProvider).getMembers().map((members) {
+      return ref
+          .watch(memberRepositoryProvider)
+          .getMembers(organizationId: orgFilter)
+          .map((members) {
+        final orgScoped = user.role == UserRole.superAdmin
+            ? members
+            : members
+                .where((m) =>
+                    (m.organizationId ?? '').isEmpty ||
+                    m.organizationId == user.organizationId)
+                .toList();
         if (user.role == UserRole.superAdmin) {
-          return members;
+          return orgScoped;
         }
         if (isNationalScope) {
-          return members
+          return orgScoped
               .where((m) =>
                   m.isEnrolledInNational ||
                   m.nationalRole != null ||
@@ -48,9 +60,9 @@ final presidentMembersStreamProvider =
               .toList();
         }
         if (user.branchId != null && user.branchId!.isNotEmpty) {
-          return members.where((m) => m.branchId == user.branchId).toList();
+          return orgScoped.where((m) => m.branchId == user.branchId).toList();
         }
-        return members;
+        return orgScoped;
       });
     });
 
@@ -65,8 +77,12 @@ final presidentAllPaymentsStreamProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = _isNationalScope(activeScope, user);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      final paymentsStream = ref.watch(paymentRepositoryProvider).getAllPayments();
+      final paymentsStream = ref
+          .watch(paymentRepositoryProvider)
+          .getAllPayments(organizationId: orgFilter);
 
       if (isNationalScope) {
         final obligationsAsync = ref.watch(presidentObligationsStreamProvider);
@@ -121,27 +137,39 @@ final presidentExpensesStreamProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = _isNationalScope(activeScope, user);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      return ref.watch(expenseRepositoryProvider).getExpenses().map((expenses) {
+      return ref
+          .watch(expenseRepositoryProvider)
+          .getExpenses(organizationId: orgFilter)
+          .map((expenses) {
+        final orgScoped = user.role == UserRole.superAdmin
+            ? expenses
+            : expenses
+                .where((e) =>
+                    e.organizationId.isEmpty ||
+                    e.organizationId == user.organizationId)
+                .toList();
         if (isNationalScope) {
-          return expenses.where((e) {
+          return orgScoped.where((e) {
             return e.branchId == 'national' ||
                 ((user.branchId == null || user.branchId!.isEmpty) &&
                     (e.branchId == null || e.branchId!.isEmpty));
           }).toList();
         }
         if (user.role == UserRole.superAdmin) {
-          return expenses;
+          return orgScoped;
         }
         if (user.branchId != null && user.branchId!.isNotEmpty) {
-          return expenses.where((e) {
+          return orgScoped.where((e) {
             if (e.branchId != null && e.branchId!.isNotEmpty) {
               return e.branchId == user.branchId;
             }
             return e.createdBy == user.uid;
           }).toList();
         }
-        return expenses;
+        return orgScoped;
       });
     });
 
@@ -156,9 +184,12 @@ final presidentObligationsStreamProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = _isNationalScope(activeScope, user);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      final obligationsStream =
-          ref.watch(obligationRepositoryProvider).getAllObligations();
+      final obligationsStream = ref
+          .watch(obligationRepositoryProvider)
+          .getAllObligations(organizationId: orgFilter);
 
       if (isNationalScope) {
         return obligationsStream.map((obligations) {
@@ -204,20 +235,32 @@ final presidentLeviesStreamProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = _isNationalScope(activeScope, user);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      return ref.watch(levyRepositoryProvider).getActiveLevies().map((levies) {
+      return ref
+          .watch(levyRepositoryProvider)
+          .getActiveLevies(organizationId: orgFilter)
+          .map((levies) {
+        final orgScoped = user.role == UserRole.superAdmin
+            ? levies
+            : levies
+                .where((l) =>
+                    l.organizationId.isEmpty ||
+                    l.organizationId == user.organizationId)
+                .toList();
         if (isNationalScope) {
-          return levies.where((l) => l.scope == 'national').toList();
+          return orgScoped.where((l) => l.scope == 'national').toList();
         }
         if (user.role == UserRole.superAdmin) {
-          return levies;
+          return orgScoped;
         }
         if (user.branchId != null && user.branchId!.isNotEmpty) {
-          return levies.where((l) {
+          return orgScoped.where((l) {
             return l.scope == 'national' || l.branchId == user.branchId;
           }).toList();
         }
-        return levies;
+        return orgScoped;
       });
     });
 

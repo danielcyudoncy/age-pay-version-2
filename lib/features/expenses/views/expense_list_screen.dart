@@ -190,11 +190,13 @@ class ExpenseListScreen extends ConsumerWidget {
                       return _ExpenseCard(
                         expense: expense,
                         onTap: () {
-                          if (canManage) {
+                          if (canManage &&
+                              expense.status != ExpenseStatus.approved) {
                             Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (_) => ExpenseFormScreen(
                                   currentUserId: currentUserId,
+                                  organizationId: orgId,
                                   expense: expense,
                                 ),
                               ),
@@ -242,8 +244,10 @@ class ExpenseListScreen extends ConsumerWidget {
               onPressed: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) =>
-                        ExpenseFormScreen(currentUserId: currentUserId),
+                    builder: (_) => ExpenseFormScreen(
+                      currentUserId: currentUserId,
+                      organizationId: orgId,
+                    ),
                   ),
                 );
               },

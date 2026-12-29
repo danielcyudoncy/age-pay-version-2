@@ -186,7 +186,9 @@ class ObligationModel {
     final resolvedOutstanding = outstandingBalance ??
         ((newWaived || newStatus == ObligationStatus.paid || newPaid >= newAmount)
             ? 0.0
-            : this.outstandingBalance);
+            : (newAmount - newPaid).clamp(0.0, double.infinity));
+    final resolvedSettledAt = settledAt ??
+        (newStatus == ObligationStatus.paid ? this.settledAt : null);
 
     return ObligationModel(
       id: id ?? this.id,
@@ -202,7 +204,7 @@ class ObligationModel {
       status: newStatus,
       dueDate: dueDate ?? this.dueDate,
       createdAt: createdAt ?? this.createdAt,
-      settledAt: settledAt ?? this.settledAt,
+      settledAt: resolvedSettledAt,
       meetingId: meetingId ?? this.meetingId,
       infractionType: infractionType ?? this.infractionType,
       isWaived: newWaived,

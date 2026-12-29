@@ -73,6 +73,17 @@ class _ReassignBranchDialogState extends ConsumerState<ReassignBranchDialog> {
                   final validOrgId = orgs.any((o) => o.id == _selectedOrgId)
                       ? _selectedOrgId
                       : orgs.first.id;
+                  if (_selectedOrgId != validOrgId) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted && _selectedOrgId != validOrgId) {
+                        setState(() {
+                          _selectedOrgId = validOrgId;
+                          _selectedBranchId = null;
+                          _selectedBranchName = null;
+                        });
+                      }
+                    });
+                  }
 
                   return DropdownButtonFormField<String>(
                     isExpanded: true,
@@ -122,6 +133,19 @@ class _ReassignBranchDialogState extends ConsumerState<ReassignBranchDialog> {
                     final validBranchId = branches.any((b) => b.id == _selectedBranchId)
                         ? _selectedBranchId
                         : branches.first.id;
+                    final validBranch =
+                        branches.firstWhere((b) => b.id == validBranchId);
+                    if (_selectedBranchId != validBranch.id ||
+                        _selectedBranchName != validBranch.name) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) {
+                        if (mounted) {
+                          setState(() {
+                            _selectedBranchId = validBranch.id;
+                            _selectedBranchName = validBranch.name;
+                          });
+                        }
+                      });
+                    }
 
                     return DropdownButtonFormField<String>(
                       isExpanded: true,

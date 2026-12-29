@@ -41,10 +41,12 @@ class _MockPaymentRepo implements PaymentRepository {
   }
 
   @override
-  Stream<List<PaymentModel>> getAllPayments() => Stream.value(payments);
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
+      Stream.value(payments);
 
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value([]);
 
   Stream<List<PaymentModel>> getPaymentsByDateRange(DateTime s, DateTime e) =>
       Stream.value([]);
@@ -83,7 +85,7 @@ class _MockObligationRepo implements ObligationRepository {
   _MockObligationRepo({this.obligations = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() {
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Obligation error'));
     return Stream.value(obligations);
   }

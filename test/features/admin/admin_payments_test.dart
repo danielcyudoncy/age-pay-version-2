@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:cls/core/constants/enums.dart';
+import 'package:cls/features/admin/controllers/admin_provider.dart';
+import 'package:cls/features/admin/models/license_payment_model.dart';
+import 'package:cls/features/admin/models/organization_model.dart';
+import 'package:cls/features/admin/models/system_settings_model.dart';
 import 'package:cls/features/admin/views/admin_payments_screen.dart';
 import 'package:cls/features/dashboard/controllers/treasurer_dashboard_provider.dart';
 import 'package:cls/features/payments/models/payment_model.dart';
@@ -10,6 +14,7 @@ void main() {
   final samplePayments = [
     PaymentModel(
       id: 'pay-1',
+      organizationId: 'org-1',
       memberId: 'm-1',
       memberName: 'John Doe',
       amount: 15000,
@@ -22,6 +27,7 @@ void main() {
     ),
     PaymentModel(
       id: 'pay-2',
+      organizationId: 'org-1',
       memberId: 'm-2',
       memberName: 'Jane Smith',
       amount: 25000,
@@ -34,6 +40,7 @@ void main() {
     ),
     PaymentModel(
       id: 'pay-3',
+      organizationId: 'org-1',
       memberId: 'm-3',
       memberName: 'Bob Stone',
       amount: 5000,
@@ -52,6 +59,15 @@ void main() {
         allPaymentsStreamProvider.overrideWith(
           (ref) => Stream.value(samplePayments),
         ),
+        allLicensePaymentsStreamProvider.overrideWith(
+          (ref) => Stream.value(const <LicensePaymentModel>[]),
+        ),
+        organizationsStreamProvider.overrideWith(
+          (ref) => Stream.value(const <OrganizationModel>[]),
+        ),
+        systemSettingsStreamProvider.overrideWith(
+          (ref) => Stream.value(SystemSettingsModel.defaults()),
+        ),
       ],
       child: MaterialApp(
         home: AdminPaymentsScreen(filterPendingOnly: filterPendingOnly),
@@ -60,6 +76,11 @@ void main() {
   }
 
   testWidgets('AdminPaymentsScreen displays metrics, transactions, and search filters', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(buildTestableWidget());
     await tester.pumpAndSettle();
 

@@ -33,7 +33,7 @@ class _MockObligationRepository implements ObligationRepository {
   }
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() {
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) {
     return Stream.value(List.unmodifiable(_obligations));
   }
 

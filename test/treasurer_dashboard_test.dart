@@ -45,7 +45,7 @@ class _MockPaymentRepo implements PaymentRepository {
   _MockPaymentRepo({this.payments = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<PaymentModel>> getAllPayments() {
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Payment error'));
     return Stream.value(payments);
   }
@@ -55,9 +55,10 @@ class _MockPaymentRepo implements PaymentRepository {
       Stream.value(payments.where((p) => p.memberId == memberId).toList());
 
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value(
-    payments.where((p) => p.status == PaymentStatus.pending).toList(),
-  );
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value(
+        payments.where((p) => p.status == PaymentStatus.pending).toList(),
+      );
 
   @override
   Future<String> createPayment(PaymentModel p) async => 'p1';
@@ -91,7 +92,7 @@ class _MockObligationRepo implements ObligationRepository {
   _MockObligationRepo({this.obligations = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() {
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Obligation error'));
     return Stream.value(obligations);
   }
@@ -151,13 +152,14 @@ class _MockLevyRepo implements LevyRepository {
   _MockLevyRepo({this.levies = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<LevyModel>> getActiveLevies() {
+  Stream<List<LevyModel>> getActiveLevies({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Levy error'));
     return Stream.value(levies.where((l) => l.isActive).toList());
   }
 
   @override
-  Stream<List<LevyModel>> getAllLevies() => Stream.value(levies);
+  Stream<List<LevyModel>> getAllLevies({String? organizationId}) =>
+      Stream.value(levies);
 
   @override
   Future<LevyModel?> getLevyById(String id) async => null;
@@ -182,7 +184,7 @@ class _MockExpenseRepo implements ExpenseRepository {
   _MockExpenseRepo({this.expenses = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<ExpenseModel>> getExpenses() {
+  Stream<List<ExpenseModel>> getExpenses({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Expense error'));
     return Stream.value(expenses);
   }
@@ -190,8 +192,9 @@ class _MockExpenseRepo implements ExpenseRepository {
   @override
   Stream<List<ExpenseModel>> getExpensesByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value(expenses);
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value(expenses);
 
   @override
   Future<ExpenseModel?> getExpenseById(String id) async => null;
@@ -216,7 +219,7 @@ class _MockMemberRepo implements MemberRepository {
   _MockMemberRepo({this.members = const [], this.shouldThrow = false});
 
   @override
-  Stream<List<MemberModel>> getMembers() {
+  Stream<List<MemberModel>> getMembers({String? organizationId}) {
     if (shouldThrow) return Stream.error(Exception('Member error'));
     return Stream.value(members);
   }
@@ -237,7 +240,10 @@ class _MockMemberRepo implements MemberRepository {
   Future<void> deleteMember(String id) async {}
 
   @override
-  Future<List<MemberModel>> searchMembers(String query) async => [];
+  Future<List<MemberModel>> searchMembers(
+    String query, {
+    String? organizationId,
+  }) async => [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

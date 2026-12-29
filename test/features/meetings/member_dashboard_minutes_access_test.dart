@@ -33,7 +33,8 @@ class _MockPaymentRepo implements PaymentRepository {
       Stream.value([]);
 
   @override
-  Stream<List<PaymentModel>> getAllPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
+      Stream.value([]);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -41,7 +42,8 @@ class _MockPaymentRepo implements PaymentRepository {
 
 class _MockObligationRepo implements ObligationRepository {
   @override
-  Stream<List<ObligationModel>> getAllObligations() => Stream.value([]);
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) =>
+      Stream.value([]);
 
   @override
   Stream<List<ObligationModel>> getMemberObligations(String memberId) =>

@@ -25,11 +25,21 @@ class ProvostRepository {
     required String description,
     required double amount,
     required String issuedBy,
+    String? branchId,
     String? meetingId,
     DateTime? dueDate,
   }) async {
     final now = DateTime.now();
     final docRef = _obligationsCollection.doc();
+    var resolvedBranchId = branchId;
+    if (resolvedBranchId == null || resolvedBranchId.isEmpty) {
+      try {
+        final memDoc = await _firestore.collection('members').doc(memberId).get();
+        if (memDoc.exists) {
+          resolvedBranchId = memDoc.data()?['branchId'] as String?;
+        }
+      } catch (_) {}
+    }
 
     final obligation = ObligationModel(
       id: docRef.id,
@@ -45,6 +55,7 @@ class ProvostRepository {
       status: ObligationStatus.unpaid,
       dueDate: dueDate ?? now.add(const Duration(days: 14)),
       createdAt: now,
+      branchId: resolvedBranchId,
       meetingId: meetingId,
       infractionType: infractionType,
       isWaived: false,
@@ -106,35 +117,52 @@ class ProvostRepository {
     return waiverDocRef.id;
   }
 
-  /// President approves a penalty waiver request.
-  /// Zeroes out the obligation balance and marks it waived.
+  /// President approves a penalty waiver request atomically.
+  /// Zeroes out the remaining obligation balance and marks it waived.
   Future<void> approvePenaltyWaiver({
     required String waiverId,
     required String obligationId,
     required String reviewedBy,
   }) async {
     final now = DateTime.now();
-    final batch = _firestore.batch();
-
     final waiverDocRef = _waiversCollection.doc(waiverId);
-    batch.update(waiverDocRef, {
-      'status': PenaltyWaiverStatus.approved.name,
-      'reviewedBy': reviewedBy,
-      'reviewedAt': Timestamp.fromDate(now),
-    });
-
     final obligationDocRef = _obligationsCollection.doc(obligationId);
-    batch.update(obligationDocRef, {
-      'isWaived': true,
-      'outstandingBalance': 0.0,
-      'status': ObligationStatus.paid.name,
-      'waivedBy': reviewedBy,
-      'waivedAt': Timestamp.fromDate(now),
-      'waiverStatus': PenaltyWaiverStatus.approved.name,
-      'updatedAt': Timestamp.fromDate(now),
-    });
 
-    await batch.commit();
+    await _firestore.runTransaction((tx) async {
+      final waiverSnap = await tx.get(waiverDocRef);
+      if (!waiverSnap.exists) {
+        throw Exception('Waiver request not found.');
+      }
+      final waiverData = waiverSnap.data() as Map<String, dynamic>? ?? {};
+      if (waiverData['status'] != PenaltyWaiverStatus.pendingApproval.name) {
+        throw Exception('Waiver request has already been processed.');
+      }
+
+      final obligationSnap = await tx.get(obligationDocRef);
+      if (!obligationSnap.exists) {
+        throw Exception('Penalty obligation not found.');
+      }
+      final obData = obligationSnap.data() as Map<String, dynamic>? ?? {};
+      if (obData['isWaived'] == true || obData['status'] == ObligationStatus.paid.name) {
+        throw Exception('Penalty has already been settled or waived.');
+      }
+
+      tx.update(waiverDocRef, {
+        'status': PenaltyWaiverStatus.approved.name,
+        'reviewedBy': reviewedBy,
+        'reviewedAt': Timestamp.fromDate(now),
+      });
+
+      tx.update(obligationDocRef, {
+        'isWaived': true,
+        'outstandingBalance': 0.0,
+        'status': ObligationStatus.paid.name,
+        'waivedBy': reviewedBy,
+        'waivedAt': Timestamp.fromDate(now),
+        'waiverStatus': PenaltyWaiverStatus.approved.name,
+        'updatedAt': Timestamp.fromDate(now),
+      });
+    });
   }
 
   /// President rejects a penalty waiver request.

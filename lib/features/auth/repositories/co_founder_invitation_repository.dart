@@ -14,7 +14,9 @@ class CoFounderInvitationRepository {
 
   static String normalizePhone(String phone) {
     String digits = phone.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('234') && digits.length > 10) {
+    if (digits.startsWith('2340') && digits.length > 11) {
+      digits = '0${digits.substring(4)}';
+    } else if (digits.startsWith('234') && digits.length > 10) {
       digits = '0${digits.substring(3)}';
     }
     return digits;
@@ -100,6 +102,10 @@ class CoFounderInvitationRepository {
       throw Exception('Invitation not found.');
     }
     final inv = CoFounderInvitationModel.fromFirestore(invDoc);
+    if (inv.status != 'pending') {
+      throw Exception(
+          'This co-founder invitation has already been ${inv.status}.');
+    }
 
     final batch = _firestore.batch();
 
@@ -128,6 +134,7 @@ class CoFounderInvitationRepository {
     batch.update(presidentRef, {
       'status': AccountStatus.approved.name,
       'isActive': true,
+      'coFounderInvitationId': invitationId,
     });
 
     // Also activate President member doc if present
@@ -138,8 +145,11 @@ class CoFounderInvitationRepository {
         .get();
     if (presMembers.docs.isNotEmpty) {
       batch.update(presMembers.docs.first.reference, {
+        'organizationId': inv.organizationId,
+        'branchName': inv.branchName,
         'status': 'approved',
         'isActive': true,
+        'coFounderInvitationId': invitationId,
         'updatedAt': Timestamp.fromDate(DateTime.now()),
       });
     }
@@ -152,6 +162,7 @@ class CoFounderInvitationRepository {
       'status': AccountStatus.approved.name,
       'isActive': true,
       'branchName': inv.branchName,
+      'coFounderInvitationId': invitationId,
     };
     if (secretaryNinOrBvn != null && secretaryNinOrBvn.isNotEmpty) {
       secUpdates['ninOrBvn'] = secretaryNinOrBvn;
@@ -171,6 +182,26 @@ class CoFounderInvitationRepository {
         'branchName': inv.branchName,
         'status': 'approved',
         'isActive': true,
+        'coFounderInvitationId': invitationId,
+        'updatedAt': Timestamp.fromDate(DateTime.now()),
+      });
+    } else {
+      final newSecMemberRef = _firestore.collection('members').doc();
+      batch.set(newSecMemberRef, {
+        'id': newSecMemberRef.id,
+        'userId': secretaryUid,
+        'organizationId': inv.organizationId,
+        'fullName': secretaryName,
+        'email': secretaryEmail,
+        'phoneNumber': inv.secretaryPhone,
+        'branchName': inv.branchName,
+        'role': UserRole.secretary.name,
+        'status': 'approved',
+        'isActive': true,
+        'duesStanding': MemberDuesStanding.newMember.name,
+        'dateOfBirth': Timestamp.fromDate(DateTime(1990, 1, 1)),
+        'joinedDate': Timestamp.fromDate(DateTime.now()),
+        'createdAt': Timestamp.fromDate(DateTime.now()),
         'updatedAt': Timestamp.fromDate(DateTime.now()),
       });
     }

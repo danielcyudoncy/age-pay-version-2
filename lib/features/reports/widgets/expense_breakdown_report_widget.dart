@@ -20,7 +20,9 @@ class ExpenseBreakdownReportWidget extends StatelessWidget {
     final startDate = request.startDate;
     final endDate = request.endDate;
 
-    final filtered = allExpenses.where((e) {
+    final filtered = allExpenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (startDate != null && e.expenseDate.isBefore(startDate)) return false;
       if (endDate != null) {
         final end = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59);

@@ -13,18 +13,22 @@ class ObligationRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<ObligationModel>> getAllObligations() {
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .orderBy('createdAt', descending: true)
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
+    return query
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final obligations = snapshot.docs
               .map((doc) => ObligationModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          obligations.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return obligations;
+        })
         .handleError((_) => <ObligationModel>[]);
   }
 
@@ -135,33 +139,41 @@ class ObligationRepository {
 
   Future<void> batchCreateFromMaps(List<Map<String, dynamic>> maps) async {
     try {
-      final batch = _firestore.batch();
-      for (final map in maps) {
-        final explicitId = map['id'] as String?;
-        final levyId = map['levyId'] as String?;
-        final memberId = map['memberId'] as String?;
-        final resolvedId = (explicitId != null && explicitId.isNotEmpty)
-            ? explicitId
-            : ((levyId != null &&
-                    levyId.isNotEmpty &&
-                    memberId != null &&
-                    memberId.isNotEmpty)
-                ? '${levyId}_$memberId'
-                : null);
+      const batchLimit = 450;
+      for (var i = 0; i < maps.length; i += batchLimit) {
+        final chunk = maps.sublist(
+          i,
+          i + batchLimit > maps.length ? maps.length : i + batchLimit,
+        );
+        final batch = _firestore.batch();
+        for (final map in chunk) {
+          final explicitId = map['id'] as String?;
+          final levyId = map['levyId'] as String?;
+          final memberId = map['memberId'] as String?;
+          final resolvedId = (explicitId != null && explicitId.isNotEmpty)
+              ? explicitId
+              : ((levyId != null &&
+                      levyId.isNotEmpty &&
+                      memberId != null &&
+                      memberId.isNotEmpty)
+                  ? '${levyId}_$memberId'
+                  : null);
 
-        final docRef = resolvedId != null
-            ? _collection.doc(resolvedId)
-            : _collection.doc();
-        final data = {...map};
-        data['id'] = docRef.id;
-        if (!data.containsKey('outstandingBalance')) {
-          final amount = data['amount'] ?? 0;
-          final paidAmount = data['paidAmount'] ?? 0;
-          data['outstandingBalance'] = amount - paidAmount;
+          final docRef = resolvedId != null
+              ? _collection.doc(resolvedId)
+              : _collection.doc();
+          final data = {...map};
+          data['id'] = docRef.id;
+          if (!data.containsKey('outstandingBalance')) {
+            final amount = (data['amount'] as num?)?.toDouble() ?? 0.0;
+            final paidAmount = (data['paidAmount'] as num?)?.toDouble() ?? 0.0;
+            data['outstandingBalance'] =
+                (amount - paidAmount).clamp(0.0, double.infinity);
+          }
+          batch.set(docRef, data, SetOptions(merge: true));
         }
-        batch.set(docRef, data, SetOptions(merge: true));
+        await batch.commit();
       }
-      await batch.commit();
     } catch (_) {
       // Graceful fallback: background obligation sync should not crash UI
     }
@@ -306,19 +318,21 @@ class ObligationRepository {
 
     final effectiveJoinedDate = memberJoinedDate ?? DateTime.now();
 
+    // Enforce multi-tenancy: never reconcile across organizations when orgId is unknown
+    if (resolvedOrgId == null || resolvedOrgId.isEmpty) {
+      return 0;
+    }
+
     final allMemberIds = <String>{
       targetMemberId,
       if (targetUserId != null && targetUserId.isNotEmpty) targetUserId,
       if (memberOrUserId.isNotEmpty) memberOrUserId,
     };
 
-    // 1. Fetch existing obligations for this member, scoped by organizationId if available
-    Query obligationsQuery = _collection;
-    if (resolvedOrgId != null && resolvedOrgId.isNotEmpty) {
-      obligationsQuery =
-          obligationsQuery.where('organizationId', isEqualTo: resolvedOrgId);
-    }
-    final existingObligationsSnap = await obligationsQuery.get();
+    // 1. Fetch existing obligations for this member scoped strictly by organizationId
+    final existingObligationsSnap = await _collection
+        .where('organizationId', isEqualTo: resolvedOrgId)
+        .get();
     final allObligations = existingObligationsSnap.docs
         .map((doc) => ObligationModel.fromFirestore(doc))
         .toList();
@@ -352,12 +366,10 @@ class ObligationRepository {
     // Fetch active levies from 'levies' collection early for self-healing & Source A
     final allLevies = <LevyModel>[];
     try {
-      Query leviesQuery =
-          _firestore.collection('levies').where('isActive', isEqualTo: true);
-      if (resolvedOrgId != null && resolvedOrgId.isNotEmpty) {
-        leviesQuery =
-            leviesQuery.where('organizationId', isEqualTo: resolvedOrgId);
-      }
+      Query leviesQuery = _firestore
+          .collection('levies')
+          .where('isActive', isEqualTo: true)
+          .where('organizationId', isEqualTo: resolvedOrgId);
       final leviesSnap = await leviesQuery.get();
       allLevies.addAll(
         leviesSnap.docs.map((doc) => LevyModel.fromFirestore(doc)),
@@ -365,9 +377,9 @@ class ObligationRepository {
     } catch (_) {}
     final levyMap = {for (final l in allLevies) l.id: l};
 
-    // Self-healing: Deduplicate existing obligations, clean up errant historical monthly dues for new members, & reset phantom paid amounts
+    // Self-healing: Deduplicate existing obligations and clean up errant historical monthly dues for new members.
+    // Never reset legitimate paid/cleared obligations during background reconciliation.
     final duplicatesToDelete = <String>[];
-    final obligationsToReset = <ObligationModel>[];
     final obligationsToSettle = <ObligationModel>[];
     final seenKeys = <String, ObligationModel>{};
 
@@ -376,11 +388,7 @@ class ObligationRepository {
           ? 'levy_${o.levyId}'
           : 'title_${o.type.name}_${o.title.trim().toLowerCase()}';
 
-      // Check for phantom paid amounts (paidAmount > 0 but no actual payment allocated)
       final hasRealPayment = allocatedObligationIds.contains(o.id);
-      if (o.paidAmount > 0 && !hasRealPayment) {
-        obligationsToReset.add(o);
-      }
 
       // Self-healing: remove erroneously backfilled historical monthly dues for new members
       if (resolvedStanding == MemberDuesStanding.newMember &&
@@ -423,6 +431,11 @@ class ObligationRepository {
         } else if (!existingHasRealPayment && oHasRealPayment) {
           duplicatesToDelete.add(existing.id);
           seenKeys[key] = o;
+        } else if (o.paidAmount > existing.paidAmount) {
+          duplicatesToDelete.add(existing.id);
+          seenKeys[key] = o;
+        } else if (existing.paidAmount > o.paidAmount) {
+          duplicatesToDelete.add(o.id);
         } else {
           final existingIsDeterministic =
               existing.id == '${existing.levyId}_${existing.memberId}';
@@ -438,21 +451,10 @@ class ObligationRepository {
       }
     }
 
-    if (duplicatesToDelete.isNotEmpty || obligationsToReset.isNotEmpty || obligationsToSettle.isNotEmpty) {
+    if (duplicatesToDelete.isNotEmpty || obligationsToSettle.isNotEmpty) {
       final cleanupBatch = _firestore.batch();
       for (final id in duplicatesToDelete) {
         cleanupBatch.delete(_collection.doc(id));
-      }
-      for (final o in obligationsToReset) {
-        if (!duplicatesToDelete.contains(o.id)) {
-          cleanupBatch.update(_collection.doc(o.id), {
-            'paidAmount': 0.0,
-            'outstandingBalance': o.amount,
-            'status': ObligationStatus.unpaid.name,
-            'settledAt': FieldValue.delete(),
-            'updatedAt': Timestamp.fromDate(now),
-          });
-        }
       }
       for (final o in obligationsToSettle) {
         if (!duplicatesToDelete.contains(o.id)) {
@@ -468,7 +470,7 @@ class ObligationRepository {
       try {
         await cleanupBatch.commit();
       } catch (_) {
-        // Fallback if batch delete fails
+        // Fallback if batch cleanup fails
       }
       memberExisting.removeWhere((o) => duplicatesToDelete.contains(o.id));
     }
@@ -560,8 +562,7 @@ class ObligationRepository {
 
         newObligations.add({
           'id': '${levy.id}_$targetMemberId',
-          'organizationId': resolvedOrgId ??
-              (levy.organizationId.isNotEmpty ? levy.organizationId : ''),
+          'organizationId': resolvedOrgId,
           'memberId': targetMemberId,
           'userId': targetUserId ?? targetMemberId,
           'levyId': levy.id,
@@ -591,10 +592,15 @@ class ObligationRepository {
       if (o.type != ObligationType.monthlyDue) continue;
       // Ad-hoc/individual member obligations have no levyId and MUST NOT be cloned as universal templates!
       if (o.levyId.isEmpty) continue;
-      if (resolvedOrgId != null &&
-          resolvedOrgId.isNotEmpty &&
-          o.organizationId.isNotEmpty &&
-          o.organizationId != resolvedOrgId) {
+      if (o.organizationId.isNotEmpty && o.organizationId != resolvedOrgId) {
+        continue;
+      }
+      if (o.scope.trim().toLowerCase() == 'branch' &&
+          o.branchId != null &&
+          o.branchId!.isNotEmpty &&
+          targetBranchId != null &&
+          targetBranchId.isNotEmpty &&
+          o.branchId != targetBranchId) {
         continue;
       }
       final t = o.title.trim();
@@ -652,7 +658,7 @@ class ObligationRepository {
 
       newObligations.add({
         if (template.levyId.isNotEmpty) 'id': '${template.levyId}_$targetMemberId',
-        'organizationId': resolvedOrgId ?? template.organizationId,
+        'organizationId': resolvedOrgId,
         'memberId': targetMemberId,
         'userId': targetUserId ?? targetMemberId,
         'levyId': template.levyId,
@@ -679,7 +685,7 @@ class ObligationRepository {
         !existingTitles.contains('opening balance')) {
       newObligations.add({
         'id': 'opening_balance_$targetMemberId',
-        'organizationId': resolvedOrgId ?? '',
+        'organizationId': resolvedOrgId,
         'memberId': targetMemberId,
         'userId': targetUserId ?? targetMemberId,
         'levyId': 'opening_balance',
@@ -723,10 +729,9 @@ class ObligationRepository {
     );
   }
 
-  /// Organization-wide cleanup of duplicate and phantom obligations created by race conditions.
+  /// Organization-wide cleanup of duplicate obligations created by race conditions.
   /// Scans all obligations in the organization, cross-references with approved payments,
-  /// deletes redundant duplicate documents without legitimate payment allocations,
-  /// and resets phantom paid obligations (paidAmount > 0 without approved payment) to unpaid.
+  /// and deletes redundant duplicate documents while preserving legitimate paid/cleared records.
   Future<int> cleanupOrganizationDuplicateObligations(
     String organizationId,
   ) async {
@@ -740,23 +745,22 @@ class ObligationRepository {
           .get();
 
       final userToDocId = <String, String>{};
+      final allMemberLookupIds = <String>{};
       for (final doc in membersSnap.docs) {
+        allMemberLookupIds.add(doc.id);
         final data = doc.data();
         final uid = data['userId'] as String?;
         if (uid != null && uid.isNotEmpty) {
           userToDocId[uid] = doc.id;
+          allMemberLookupIds.add(uid);
         }
       }
 
-      // 2. Fetch all approved payments for this organization to identify legitimate allocations
+      // 2. Fetch approved payments by organizationId and by memberId chunks (handles legacy payments)
       final allocatedObligationIds = <String>{};
-      try {
-        final paymentsSnap = await _firestore
-            .collection('payments')
-            .where('organizationId', isEqualTo: organizationId)
-            .get();
+      void collectAllocations(QuerySnapshot paymentsSnap) {
         for (final pDoc in paymentsSnap.docs) {
-          final pData = pDoc.data();
+          final pData = pDoc.data() as Map<String, dynamic>? ?? {};
           if (pData['status'] == PaymentStatus.approved.name) {
             final allocs = pData['allocations'] as List<dynamic>? ?? [];
             for (final a in allocs) {
@@ -766,7 +770,30 @@ class ObligationRepository {
             }
           }
         }
+      }
+
+      try {
+        final orgPaymentsSnap = await _firestore
+            .collection('payments')
+            .where('organizationId', isEqualTo: organizationId)
+            .get();
+        collectAllocations(orgPaymentsSnap);
       } catch (_) {}
+
+      final memberIdList = allMemberLookupIds.toList();
+      for (var i = 0; i < memberIdList.length; i += 10) {
+        final chunk = memberIdList.sublist(
+          i,
+          i + 10 > memberIdList.length ? memberIdList.length : i + 10,
+        );
+        try {
+          final memberPaymentsSnap = await _firestore
+              .collection('payments')
+              .where('memberId', whereIn: chunk)
+              .get();
+          collectAllocations(memberPaymentsSnap);
+        } catch (_) {}
+      }
 
       // 3. Fetch all obligations for this organization
       final snap = await _collection
@@ -790,88 +817,62 @@ class ObligationRepository {
       }
 
       final duplicatesToDelete = <String>[];
-      final obligationsToReset = <ObligationModel>[];
-      final now = DateTime.now();
 
       for (final list in grouped.values) {
-        if (list.length > 1) {
-          // Identify if any has real payment
-          final withRealPayment =
-              list.where((o) => allocatedObligationIds.contains(o.id)).toList();
-          final withoutRealPayment =
-              list.where((o) => !allocatedObligationIds.contains(o.id)).toList();
+        if (list.length <= 1) continue;
 
-          ObligationModel keep;
-          if (withRealPayment.isNotEmpty) {
-            keep = withRealPayment.first;
-            // Delete redundant without payment
-            for (final o in withoutRealPayment) {
-              duplicatesToDelete.add(o.id);
-            }
-            // If multiple with real payment, keep first, delete others
-            for (var i = 1; i < withRealPayment.length; i++) {
-              duplicatesToDelete.add(withRealPayment[i].id);
-            }
-          } else {
-            // None have real payment: prefer deterministic ID or earliest
-            keep = withoutRealPayment.first;
-            for (final o in withoutRealPayment) {
-              if (o.id == '${o.levyId}_${o.memberId}' ||
-                  o.id.startsWith('${o.levyId}_')) {
-                keep = o;
-                break;
-              }
-            }
-            for (final o in withoutRealPayment) {
-              if (o.id != keep.id) {
-                duplicatesToDelete.add(o.id);
-              }
-            }
-            // Check if kept record has phantom payment
-            if (keep.paidAmount > 0) {
-              obligationsToReset.add(keep);
+        final withRealPayment =
+            list.where((o) => allocatedObligationIds.contains(o.id)).toList();
+        final paidWithoutAllocation = list
+            .where((o) =>
+                !allocatedObligationIds.contains(o.id) &&
+                (o.paidAmount > 0 ||
+                    o.isWaived ||
+                    o.status == ObligationStatus.paid))
+            .toList();
+
+        ObligationModel keep;
+        if (withRealPayment.isNotEmpty) {
+          keep = withRealPayment.first;
+        } else if (paidWithoutAllocation.isNotEmpty) {
+          keep = paidWithoutAllocation.first;
+        } else {
+          keep = list.first;
+          for (final o in list) {
+            if (o.id == '${o.levyId}_${o.memberId}' ||
+                o.id.startsWith('${o.levyId}_')) {
+              keep = o;
+              break;
             }
           }
-        } else {
-          // Single record: check if phantom payment
-          final o = list.first;
-          if (o.paidAmount > 0 && !allocatedObligationIds.contains(o.id)) {
-            obligationsToReset.add(o);
+        }
+
+        for (final o in list) {
+          if (o.id != keep.id) {
+            duplicatesToDelete.add(o.id);
           }
         }
       }
 
-      if (duplicatesToDelete.isEmpty && obligationsToReset.isEmpty) return 0;
+      if (duplicatesToDelete.isEmpty) return 0;
 
-      // 5. Batch delete duplicates and update phantom records (Firestore limit: 500 ops per batch)
+      // 5. Batch delete duplicates (Firestore limit: 500 ops per batch)
       const batchSize = 350;
-      final allOpDocIds = <String>{...duplicatesToDelete, ...obligationsToReset.map((o) => o.id)};
-      final allDocIdList = allOpDocIds.toList();
-
-      for (var i = 0; i < allDocIdList.length; i += batchSize) {
+      for (var i = 0; i < duplicatesToDelete.length; i += batchSize) {
         final batch = _firestore.batch();
-        final chunk = allDocIdList.sublist(
+        final chunk = duplicatesToDelete.sublist(
           i,
-          (i + batchSize > allDocIdList.length) ? allDocIdList.length : i + batchSize,
+          (i + batchSize > duplicatesToDelete.length)
+              ? duplicatesToDelete.length
+              : i + batchSize,
         );
         for (final docId in chunk) {
-          if (duplicatesToDelete.contains(docId)) {
-            batch.delete(_collection.doc(docId));
-          } else {
-            final o = obligationsToReset.firstWhere((item) => item.id == docId);
-            batch.update(_collection.doc(docId), {
-              'paidAmount': 0.0,
-              'outstandingBalance': o.amount,
-              'status': ObligationStatus.unpaid.name,
-              'settledAt': FieldValue.delete(),
-              'updatedAt': Timestamp.fromDate(now),
-            });
-          }
+          batch.delete(_collection.doc(docId));
         }
         await batch.commit();
       }
 
-      return duplicatesToDelete.length + obligationsToReset.length;
+      return duplicatesToDelete.length;
     } catch (_) {
       return 0;
     }

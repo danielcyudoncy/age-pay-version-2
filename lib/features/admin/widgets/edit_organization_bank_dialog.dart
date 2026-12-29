@@ -46,7 +46,7 @@ class _EditOrganizationBankDialogState
     final authUser = ref.read(authProvider).valueOrNull;
     return authUser != null &&
         (authUser.role == UserRole.superAdmin ||
-            authUser.email.toLowerCase().contains('superadmin'));
+            authUser.nationalRole == UserRole.superAdmin);
   }
 
   static const List<String> _popularBanks = [
@@ -365,12 +365,10 @@ class _EditOrganizationBankDialogState
                   },
                   fieldViewBuilder:
                       (context, controller, focusNode, onFieldSubmitted) {
-                        controller.addListener(() {
-                          _bankNameController.text = controller.text;
-                        });
                         return TextFormField(
                           controller: controller,
                           focusNode: focusNode,
+                          onChanged: (val) => _bankNameController.text = val,
                           decoration: InputDecoration(
                             labelText: 'Bank Name *',
                             hintText: 'e.g. Zenith Bank, First Bank',

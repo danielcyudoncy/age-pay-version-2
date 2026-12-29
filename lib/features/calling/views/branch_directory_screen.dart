@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/constants/enums.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../auth/controllers/auth_provider.dart';
 import '../../members/models/member_model.dart';
@@ -12,13 +13,22 @@ final branchMembersStreamProvider =
   if (user == null) return const Stream.empty();
 
   final memberRepo = MemberRepository();
-  return memberRepo.getMembers().map((members) {
+  final orgFilter =
+      user.role == UserRole.superAdmin ? null : user.organizationId;
+  return memberRepo.getMembers(organizationId: orgFilter).map((members) {
+    final orgScoped = user.role == UserRole.superAdmin
+        ? members
+        : members
+            .where((m) =>
+                (m.organizationId ?? '').isEmpty ||
+                m.organizationId == user.organizationId)
+            .toList();
     // If user has a branch, filter members by branchId
     if (user.branchId != null && user.branchId!.isNotEmpty) {
-      return members.where((m) => m.branchId == user.branchId).toList();
+      return orgScoped.where((m) => m.branchId == user.branchId).toList();
     }
-    // If superAdmin or national executive without branch, show all organization members
-    return members;
+    // If superAdmin or national executive without branch, show organization members
+    return orgScoped;
   });
 });
 

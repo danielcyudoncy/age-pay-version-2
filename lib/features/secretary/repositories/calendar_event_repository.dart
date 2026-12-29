@@ -11,16 +11,19 @@ class CalendarEventRepository {
   CollectionReference get _collection => _firestore.collection(collection);
 
   Stream<List<CalendarEventModel>> getEvents(String organizationId) {
+    if (organizationId.isEmpty) {
+      return Stream.value([]);
+    }
     return _collection
         .where('organizationId', isEqualTo: organizationId)
-        .orderBy('startDate', descending: false)
         .snapshots()
-        .map(
-          (snapshot) =>
-              snapshot.docs
-                  .map((doc) => CalendarEventModel.fromFirestore(doc))
-                  .toList(),
-        );
+        .map((snapshot) {
+          final events = snapshot.docs
+              .map((doc) => CalendarEventModel.fromFirestore(doc))
+              .toList();
+          events.sort((a, b) => a.startDate.compareTo(b.startDate));
+          return events;
+        });
   }
 
   Future<String> createEvent(CalendarEventModel event) async {

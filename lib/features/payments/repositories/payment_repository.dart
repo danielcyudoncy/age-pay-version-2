@@ -28,19 +28,23 @@ class PaymentRepository {
         .handleError((_) => <PaymentModel>[]);
   }
 
-  Stream<List<PaymentModel>> getPendingPayments() {
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .where('status', isEqualTo: PaymentStatus.pending.name)
-        .orderBy('createdAt', descending: true)
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection.where('status', isEqualTo: PaymentStatus.pending.name);
+    return query
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final payments = snapshot.docs
               .map((doc) => PaymentModel.fromFirestore(doc))
-              .toList(),
-        )
+              .where((p) => p.status == PaymentStatus.pending)
+              .toList();
+          payments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return payments;
+        })
         .handleError((_) => <PaymentModel>[]);
   }
 
@@ -82,18 +86,22 @@ class PaymentRepository {
     });
   }
 
-  Stream<List<PaymentModel>> getAllPayments() {
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .orderBy('createdAt', descending: true)
+    final Query query = (organizationId != null && organizationId.isNotEmpty)
+        ? _collection.where('organizationId', isEqualTo: organizationId)
+        : _collection;
+    return query
         .snapshots()
-        .map(
-          (snapshot) => snapshot.docs
+        .map((snapshot) {
+          final payments = snapshot.docs
               .map((doc) => PaymentModel.fromFirestore(doc))
-              .toList(),
-        )
+              .toList();
+          payments.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          return payments;
+        })
         .handleError((_) => <PaymentModel>[]);
   }
 }

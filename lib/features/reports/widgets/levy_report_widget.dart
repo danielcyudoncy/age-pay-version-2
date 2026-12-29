@@ -44,12 +44,18 @@ class LevyReportWidget extends StatelessWidget {
         obligationsTarget > 0 ? obligationsTarget : computedTarget;
 
     final totalCollectedObligations = obligations.fold<double>(0, (s, o) => s + o.paidAmount);
+    final levyObligationIds = obligations.map((o) => o.id).toSet();
     final totalCollectedPayments = payments
         .where((p) => p.status == PaymentStatus.approved)
-        .fold<double>(0, (s, p) => s + p.amount);
-    final totalCollected = totalCollectedPayments >= totalCollectedObligations
-        ? totalCollectedPayments
-        : totalCollectedObligations;
+        .fold<double>(0, (s, p) {
+      final allocated = p.allocations
+          .where((a) => levyObligationIds.contains(a.obligationId))
+          .fold<double>(0, (asum, a) => asum + a.amount);
+      return s + (allocated > 0 ? allocated : p.amount);
+    });
+    final totalCollected = totalCollectedObligations > 0
+        ? totalCollectedObligations
+        : totalCollectedPayments;
 
     final totalOutstanding = obligations.fold<double>(0, (s, o) => s + o.outstandingBalance);
     final collectionPct = totalTarget > 0 ? (totalCollected / totalTarget).clamp(0.0, 1.0) : 0.0;

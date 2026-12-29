@@ -28,10 +28,18 @@ class SearchController {
 
   SearchController(this._memberRepo, this._meetingRepo, this._announcementRepo, this._documentRepo);
 
-  Future<List<MemberModel>> searchMembers(String query) => _memberRepo.searchMembers(query);
+  Future<List<MemberModel>> searchMembers(
+    String query, {
+    String? organizationId,
+  }) =>
+      _memberRepo.searchMembers(query, organizationId: organizationId);
 
-  Future<List<MeetingModel>> searchMeetings(String query) async {
-    final meetings = await _meetingRepo.getMeetings().first;
+  Future<List<MeetingModel>> searchMeetings(
+    String query, {
+    String? organizationId,
+  }) async {
+    final meetings =
+        await _meetingRepo.getMeetings(organizationId: organizationId).first;
     final lower = query.toLowerCase();
     return meetings.where((m) => m.title.toLowerCase().contains(lower)).toList();
   }

@@ -44,6 +44,24 @@ class AdminUserRepository {
     return null;
   }
 
+  Future<void> _syncMemberFields(String uid, Map<String, dynamic> fields) async {
+    try {
+      final membersSnap = await _firestore
+          .collection('members')
+          .where('userId', isEqualTo: uid)
+          .get();
+      if (membersSnap.docs.isEmpty) return;
+      final batch = _firestore.batch();
+      for (final doc in membersSnap.docs) {
+        batch.update(doc.reference, {
+          ...fields,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    } catch (_) {}
+  }
+
   Future<void> updateUserRole(
     String uid, {
     required UserRole role,
@@ -60,6 +78,12 @@ class AdminUserRepository {
       updates['nationalRole'] = nationalRole.name;
     }
     await _collection.doc(uid).update(updates);
+    await _syncMemberFields(uid, {
+      'role': role.name,
+      if (clearNationalRole) 'nationalRole': FieldValue.delete(),
+      if (!clearNationalRole && nationalRole != null)
+        'nationalRole': nationalRole.name,
+    });
   }
 
   Future<void> updateUserStatus(
@@ -75,6 +99,13 @@ class AdminUserRepository {
       updates['status'] = status.name;
     }
     await _collection.doc(uid).update(updates);
+    await _syncMemberFields(uid, {
+      'isActive': isActive,
+      if (status != null)
+        'status': status == AccountStatus.pendingApproval
+            ? 'pending_approval'
+            : status.name,
+    });
   }
 
   Future<void> reassignUserBranch(
@@ -89,13 +120,20 @@ class AdminUserRepository {
       'branchName': branchName,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await _syncMemberFields(uid, {
+      'organizationId': organizationId,
+      'branchId': branchId,
+      'branchName': branchName,
+    });
   }
 
   Future<void> toggleSuperAdmin(String uid, bool isSuperAdmin) async {
+    final newRole = isSuperAdmin ? UserRole.superAdmin.name : UserRole.member.name;
     await _collection.doc(uid).update({
-      'role': isSuperAdmin ? UserRole.superAdmin.name : UserRole.member.name,
+      'role': newRole,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+    await _syncMemberFields(uid, {'role': newRole});
   }
 
   Future<void> updateUserProfile(
@@ -113,5 +151,9 @@ class AdminUserRepository {
       updates['ninOrBvn'] = ninOrBvn.trim();
     }
     await _collection.doc(uid).update(updates);
+    await _syncMemberFields(uid, {
+      'fullName': displayName.trim(),
+      'phoneNumber': phoneNumber.trim(),
+    });
   }
 }

@@ -472,7 +472,7 @@ Expense statuses:
 * Rejected
 * Paid
 
-Only approved expenses may be paid.
+Only approved expenses may be deducted from organization funds and included in financial reports. Once approved, an expense record is immutable and cannot be edited or deleted by organization executives.
 
 ---
 
@@ -681,6 +681,7 @@ The following actions are prohibited:
 
 * Deleting payments
 * Editing completed payments
+* Editing or deleting approved expenses
 * Editing ledger entries
 * Deleting audit logs
 * Modifying receipts

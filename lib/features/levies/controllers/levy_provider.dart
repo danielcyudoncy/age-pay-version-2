@@ -25,18 +25,27 @@ final levyListProvider = StreamProvider.autoDispose<List<LevyModel>>((ref) {
   final activeScope = ref.watch(activeExecutiveScopeProvider);
   final isNationalScope = activeScope == ExecutiveScope.national &&
       (user.nationalRole != null || user.role == UserRole.superAdmin);
+  final orgFilter =
+      user.role == UserRole.superAdmin ? null : user.organizationId;
 
   final repo = ref.watch(levyRepositoryProvider);
-  return repo.getAllLevies().map((levies) {
+  return repo.getAllLevies(organizationId: orgFilter).map((levies) {
+    final orgScoped = user.role == UserRole.superAdmin
+        ? levies
+        : levies
+            .where((l) =>
+                l.organizationId.isEmpty ||
+                l.organizationId == user.organizationId)
+            .toList();
     if (isNationalScope || user.role == UserRole.superAdmin) {
-      return levies;
+      return orgScoped;
     }
     if (user.branchId != null && user.branchId!.isNotEmpty) {
-      return levies.where((l) {
+      return orgScoped.where((l) {
         return l.scope == 'national' || l.branchId == user.branchId;
       }).toList();
     }
-    return levies;
+    return orgScoped;
   });
 });
 
@@ -47,18 +56,27 @@ final activeLeviesProvider = StreamProvider.autoDispose<List<LevyModel>>((ref) {
   final activeScope = ref.watch(activeExecutiveScopeProvider);
   final isNationalScope = activeScope == ExecutiveScope.national &&
       (user.nationalRole != null || user.role == UserRole.superAdmin);
+  final orgFilter =
+      user.role == UserRole.superAdmin ? null : user.organizationId;
 
   final repo = ref.watch(levyRepositoryProvider);
-  return repo.getActiveLevies().map((levies) {
+  return repo.getActiveLevies(organizationId: orgFilter).map((levies) {
+    final orgScoped = user.role == UserRole.superAdmin
+        ? levies
+        : levies
+            .where((l) =>
+                l.organizationId.isEmpty ||
+                l.organizationId == user.organizationId)
+            .toList();
     if (isNationalScope || user.role == UserRole.superAdmin) {
-      return levies;
+      return orgScoped;
     }
     if (user.branchId != null && user.branchId!.isNotEmpty) {
-      return levies.where((l) {
+      return orgScoped.where((l) {
         return l.scope == 'national' || l.branchId == user.branchId;
       }).toList();
     }
-    return levies;
+    return orgScoped;
   });
 });
 

@@ -862,11 +862,21 @@ class _RollCallTabState extends ConsumerState<_RollCallTab> {
                 );
               }
 
-              // Auto-select the latest meeting if none selected
-              _selectedMeetingId ??= meetings.first.id;
+              final validMeetingId = (_selectedMeetingId != null &&
+                      meetings.any((m) => m.id == _selectedMeetingId))
+                  ? _selectedMeetingId!
+                  : meetings.first.id;
+              if (_selectedMeetingId != validMeetingId) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted && _selectedMeetingId != validMeetingId) {
+                    setState(() => _selectedMeetingId = validMeetingId);
+                  }
+                });
+              }
 
               return DropdownButtonFormField<String>(
-                initialValue: _selectedMeetingId,
+                key: ValueKey('att_meeting_$validMeetingId'),
+                initialValue: validMeetingId,
                 isExpanded: true,
                 decoration: InputDecoration(
                   labelText: 'Meeting Session',

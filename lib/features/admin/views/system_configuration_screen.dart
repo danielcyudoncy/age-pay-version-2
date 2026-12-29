@@ -1019,15 +1019,19 @@ class _SystemConfigurationScreenState
         updatedBy: adminEmail,
       );
 
-      await ref
+      final savedRemotely = await ref
           .read(systemSettingsRepositoryProvider)
           .updateSettings(updated, updatedBy: adminEmail);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('System configuration saved successfully!'),
-            backgroundColor: Colors.green,
+          SnackBar(
+            content: Text(
+              savedRemotely
+                  ? 'System configuration saved successfully!'
+                  : 'Saved locally, but remote sync failed. Check permissions or connection.',
+            ),
+            backgroundColor: savedRemotely ? Colors.green : Colors.orange,
           ),
         );
       }

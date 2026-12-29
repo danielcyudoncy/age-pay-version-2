@@ -1,19 +1,40 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    // Receipts - authenticated users can read/write (restrict via app logic)
+    // Receipts - authenticated users can read/write with 10 MB upload cap
     match /receipts/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null;
     }
 
-    // License proofs - authenticated users can read/write
+    // License proofs - authenticated users can read/write with 10 MB upload cap
     match /license_proofs/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null &&
+        request.resource != null &&
+        request.resource.size <= 10 * 1024 * 1024;
+      allow delete: if request.auth != null;
     }
 
-    // Meetings - authenticated users can read/write uploaded minutes
+    // Meetings - authenticated users can read/write uploaded minutes (25 MB cap)
     match /meetings/{allPaths=**} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null &&
+        request.resource != null &&
+        request.resource.size <= 25 * 1024 * 1024;
+      allow delete: if request.auth != null;
+    }
+
+    // Documents - authenticated users can read/write uploaded org documents (25 MB cap)
+    match /documents/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null &&
+        request.resource != null &&
+        request.resource.size <= 25 * 1024 * 1024;
+      allow delete: if request.auth != null;
     }
   }
 }

@@ -134,8 +134,10 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
       case ReportType.memberStatement:
         final members = await ref.read(reportsMembersStreamProvider.future);
         final member = (_selectedMemberId != null
-            ? members.where((m) => m.id == _selectedMemberId).firstOrNull
-            : null) ?? _selectedMember;
+                ? members.where((m) => m.id == _selectedMemberId).firstOrNull
+                : null) ??
+            _selectedMember ??
+            members.firstOrNull;
         if (member == null) {
           throw Exception('Please select a member');
         }
@@ -255,8 +257,16 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
           if (_startDate != null && e.expenseDate.isBefore(_startDate!)) {
             return false;
           }
-          if (_endDate != null && e.expenseDate.isAfter(_endDate!)) {
-            return false;
+          if (_endDate != null) {
+            final end = DateTime(
+              _endDate!.year,
+              _endDate!.month,
+              _endDate!.day,
+              23,
+              59,
+              59,
+            );
+            if (e.expenseDate.isAfter(end)) return false;
           }
           return true;
         }).toList();
@@ -280,8 +290,16 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
           if (_startDate != null && p.createdAt.isBefore(_startDate!)) {
             return false;
           }
-          if (_endDate != null && p.createdAt.isAfter(_endDate!)) {
-            return false;
+          if (_endDate != null) {
+            final end = DateTime(
+              _endDate!.year,
+              _endDate!.month,
+              _endDate!.day,
+              23,
+              59,
+              59,
+            );
+            if (p.createdAt.isAfter(end)) return false;
           }
           return true;
         }).toList();
@@ -290,8 +308,16 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
           if (_startDate != null && e.expenseDate.isBefore(_startDate!)) {
             return false;
           }
-          if (_endDate != null && e.expenseDate.isAfter(_endDate!)) {
-            return false;
+          if (_endDate != null) {
+            final end = DateTime(
+              _endDate!.year,
+              _endDate!.month,
+              _endDate!.day,
+              23,
+              59,
+              59,
+            );
+            if (e.expenseDate.isAfter(end)) return false;
           }
           return true;
         }).toList();
@@ -338,8 +364,8 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
           fiscalPeriod: activePeriod,
           startDate: _startDate ?? activePeriod?.startDate ?? DateTime(2025, 7, 1),
           endDate: _endDate ?? activePeriod?.endDate ?? DateTime(2026, 10, 31),
-          organizationName: orgName ?? 'Central Organisation',
-          branchName: user?.branchId ?? 'Elu Ohafia, Lagos Branch',
+          organizationName: orgName ?? 'Organisation',
+          branchName: user?.branchName ?? user?.branchId ?? 'Branch',
         );
       case ReportType.secretariatAnnualReport:
         final year = _selectedYear;
@@ -372,7 +398,6 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
                     members.any((m) => m.id == _selectedMemberId))
                 ? _selectedMemberId
                 : (members.isNotEmpty ? members.first.id : null);
-            _selectedMemberId = currentSelectedId;
 
             return DropdownButtonFormField<String>(
               key: ValueKey('member_$currentSelectedId'),
@@ -465,7 +490,6 @@ class _ReportPreviewScreenState extends ConsumerState<ReportPreviewScreen> {
                         availableLevies.any((l) => l.id == _selectedLevyId))
                     ? _selectedLevyId
                     : (availableLevies.isNotEmpty ? availableLevies.first.id : null);
-                _selectedLevyId = currentSelectedId;
 
                 return DropdownButtonFormField<String>(
                   key: ValueKey('levy_$currentSelectedId'),

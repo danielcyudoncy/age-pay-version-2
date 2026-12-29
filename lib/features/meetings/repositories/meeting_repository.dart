@@ -21,20 +21,23 @@ class MeetingRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<MeetingModel>> getMeetings() {
+  Stream<List<MeetingModel>> getMeetings({String? organizationId}) {
     try {
       if (FirebaseAuth.instance.currentUser == null) {
         return const Stream.empty();
       }
-      return _collection
-          .orderBy('meetingDate', descending: true)
+      final Query query = (organizationId != null && organizationId.isNotEmpty)
+          ? _collection.where('organizationId', isEqualTo: organizationId)
+          : _collection;
+      return query
           .snapshots()
-          .map(
-            (snapshot) =>
-                snapshot.docs
-                    .map((doc) => MeetingModel.fromFirestore(doc))
-                    .toList(),
-          )
+          .map((snapshot) {
+            final meetings = snapshot.docs
+                .map((doc) => MeetingModel.fromFirestore(doc))
+                .toList();
+            meetings.sort((a, b) => b.meetingDate.compareTo(a.meetingDate));
+            return meetings;
+          })
           .handleError((_) => <MeetingModel>[]);
     } catch (_) {
       return const Stream.empty();

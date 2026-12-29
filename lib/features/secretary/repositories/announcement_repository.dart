@@ -13,15 +13,20 @@ class AnnouncementRepository {
   Stream<List<AnnouncementModel>> getAnnouncements(String organizationId) {
     return _collection
         .where('organizationId', isEqualTo: organizationId)
-        .orderBy('isPinned', descending: true)
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) =>
-              snapshot.docs
-                  .map((doc) => AnnouncementModel.fromFirestore(doc))
-                  .toList(),
-        );
+        .map((snapshot) {
+          final list = snapshot.docs
+              .map((doc) => AnnouncementModel.fromFirestore(doc))
+              .toList();
+          list.sort((a, b) {
+            final pinCompare = (b.isPinned ? 1 : 0).compareTo(
+              a.isPinned ? 1 : 0,
+            );
+            if (pinCompare != 0) return pinCompare;
+            return b.createdAt.compareTo(a.createdAt);
+          });
+          return list;
+        });
   }
 
   Stream<List<AnnouncementModel>> getAnnouncementsForDate(
@@ -32,17 +37,24 @@ class AnnouncementRepository {
     final end = start.add(const Duration(days: 1));
     return _collection
         .where('organizationId', isEqualTo: organizationId)
-        .where('announcementDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('announcementDate', isLessThan: Timestamp.fromDate(end))
-        .orderBy('announcementDate')
-        .orderBy('createdAt', descending: true)
         .snapshots()
-        .map(
-          (snapshot) =>
-              snapshot.docs
-                  .map((doc) => AnnouncementModel.fromFirestore(doc))
-                  .toList(),
-        );
+        .map((snapshot) {
+          final list = snapshot.docs
+              .map((doc) => AnnouncementModel.fromFirestore(doc))
+              .where((a) {
+                final d = a.announcementDate;
+                return d != null && !d.isBefore(start) && d.isBefore(end);
+              })
+              .toList();
+          list.sort((a, b) {
+            final dateCompare = a.announcementDate!.compareTo(
+              b.announcementDate!,
+            );
+            if (dateCompare != 0) return dateCompare;
+            return b.createdAt.compareTo(a.createdAt);
+          });
+          return list;
+        });
   }
 
   Future<String> createAnnouncement(AnnouncementModel announcement) async {

@@ -33,13 +33,25 @@ final membersStreamProvider = StreamProvider.autoDispose<List<MemberModel>>((
   final activeScope = ref.watch(activeExecutiveScopeProvider);
   final isNationalScope = activeScope == ExecutiveScope.national &&
       (user.nationalRole != null || user.role == UserRole.superAdmin);
+  final orgFilter =
+      user.role == UserRole.superAdmin ? null : user.organizationId;
 
-  return ref.watch(memberRepositoryProvider).getMembers().map((members) {
+  return ref
+      .watch(memberRepositoryProvider)
+      .getMembers(organizationId: orgFilter)
+      .map((members) {
+    final orgScoped = user.role == UserRole.superAdmin
+        ? members
+        : members
+            .where((m) =>
+                (m.organizationId ?? '').isEmpty ||
+                m.organizationId == user.organizationId)
+            .toList();
     if (user.role == UserRole.superAdmin) {
-      return members;
+      return orgScoped;
     }
     if (isNationalScope) {
-      return members
+      return orgScoped
           .where((m) =>
               m.isEnrolledInNational ||
               m.nationalRole != null ||
@@ -47,9 +59,9 @@ final membersStreamProvider = StreamProvider.autoDispose<List<MemberModel>>((
           .toList();
     }
     if (user.branchId != null && user.branchId!.isNotEmpty) {
-      return members.where((m) => m.branchId == user.branchId).toList();
+      return orgScoped.where((m) => m.branchId == user.branchId).toList();
     }
-    return members;
+    return orgScoped;
   });
 });
 
@@ -61,9 +73,12 @@ final allPaymentsStreamProvider =
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = activeScope == ExecutiveScope.national &&
           (user.nationalRole != null || user.role == UserRole.superAdmin);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      final paymentsStream =
-          ref.watch(paymentRepositoryProvider).getAllPayments();
+      final paymentsStream = ref
+          .watch(paymentRepositoryProvider)
+          .getAllPayments(organizationId: orgFilter);
 
       if (isNationalScope ||
           user.role == UserRole.superAdmin ||

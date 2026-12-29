@@ -30,10 +30,24 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
     _selectedDate = DateTime.now();
   }
 
+  bool _canManageAnnouncements(UserModel? user) {
+    if (user == null) return false;
+    return user.role == UserRole.superAdmin ||
+        user.role == UserRole.president ||
+        user.role == UserRole.vicePresident ||
+        user.role == UserRole.secretary ||
+        user.role == UserRole.viceSecretary ||
+        user.role == UserRole.publicRelationsOfficer ||
+        user.nationalRole == UserRole.president ||
+        user.nationalRole == UserRole.secretary ||
+        user.nationalRole == UserRole.publicRelationsOfficer;
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final user = authState.valueOrNull;
+    final canManage = _canManageAnnouncements(user);
     final org = ref.watch(currentOrganizationProvider).valueOrNull;
     final orgId = user?.organizationId ?? '';
     final announcementsAsync = ref.watch(announcementsStreamProvider(orgId));
@@ -43,11 +57,12 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
       appBar: AppBar(
         title: const Text('Announcements'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            tooltip: 'New announcement',
-            onPressed: () => _showCreateDialog(context, user, _selectedDate),
-          ),
+          if (canManage)
+            IconButton(
+              icon: const Icon(Icons.add),
+              tooltip: 'New announcement',
+              onPressed: () => _showCreateDialog(context, user, _selectedDate),
+            ),
         ],
       ),
       body: announcementsAsync.when(
@@ -90,11 +105,12 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                         ),
                       ),
                     ),
-                    TextButton.icon(
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('Add'),
-                      onPressed: () => _showCreateDialog(context, user, _selectedDate),
-                    ),
+                    if (canManage)
+                      TextButton.icon(
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add'),
+                        onPressed: () => _showCreateDialog(context, user, _selectedDate),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -102,8 +118,8 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
                   orgId: orgId,
                   date: _selectedDate,
                   dateFormat: dateFormat,
-                  onEdit: (a) => _showEditDialog(context, a, user),
-                  onDelete: (a) => _deleteAnnouncement(a.id, orgId),
+                  onEdit: canManage ? (a) => _showEditDialog(context, a, user) : (_) {},
+                  onDelete: canManage ? (a) => _deleteAnnouncement(a.id, orgId) : (_) {},
                 ),
                 const SizedBox(height: 20),
                 Text(
@@ -227,10 +243,18 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             ),
           ];
 
-    showDialog(
+    bool isSubmitting = false;
+
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
+      builder: (ctx) => _DialogScope(
+        onDispose: () {
+          titleController.dispose();
+          bodyController.dispose();
+          venueController.dispose();
+        },
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
           final isMeeting = selectedCategory == AnnouncementCategory.meeting;
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -467,87 +491,97 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
               ElevatedButton(
-                onPressed: () async {
-                  if (titleController.text.trim().isEmpty) return;
-                  try {
-                    final controller = ref.read(announcementControllerProvider);
-                    String? finalBranchId;
-                    String? finalBranchName;
-                    if (selectedAudience == 'branch' || selectedAudience == 'branchExecutives') {
-                      finalBranchId = selectedBranchId;
-                      finalBranchName = selectedBranchName;
-                    } else if (!isNationalOrAdmin) {
-                      finalBranchId = user.branchId;
-                      finalBranchName = user.branchName;
-                    }
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (titleController.text.trim().isEmpty) return;
+                        setDialogState(() => isSubmitting = true);
+                        try {
+                          final controller = ref.read(announcementControllerProvider);
+                          String? finalBranchId;
+                          String? finalBranchName;
+                          if (selectedAudience == 'branch' || selectedAudience == 'branchExecutives') {
+                            finalBranchId = selectedBranchId;
+                            finalBranchName = selectedBranchName;
+                          } else if (!isNationalOrAdmin) {
+                            finalBranchId = user.branchId;
+                            finalBranchName = user.branchName;
+                          }
 
-                    final finalDateTime = DateTime(
-                      announcementDate.year,
-                      announcementDate.month,
-                      announcementDate.day,
-                      announcementTime.hour,
-                      announcementTime.minute,
-                    );
-                    final venueText = venueController.text.trim();
+                          final finalDateTime = DateTime(
+                            announcementDate.year,
+                            announcementDate.month,
+                            announcementDate.day,
+                            announcementTime.hour,
+                            announcementTime.minute,
+                          );
+                          final venueText = venueController.text.trim();
 
-                    final announcement = AnnouncementModel(
-                      id: '',
-                      organizationId: user.organizationId,
-                      title: titleController.text.trim(),
-                      body: bodyController.text.trim(),
-                      venue: venueText.isNotEmpty ? venueText : null,
-                      category: selectedCategory,
-                      isPinned: isPinned,
-                      announcementDate: finalDateTime,
-                      createdBy: user.uid,
-                      targetAudience: selectedAudience,
-                      targetBranchId: finalBranchId,
-                      targetBranchName: finalBranchName,
-                      createdAt: DateTime.now(),
-                      updatedAt: DateTime.now(),
-                    );
-                    final createdId = await controller.createAnnouncement(announcement);
-                    try {
-                      final notifType = selectedCategory == AnnouncementCategory.meeting
-                          ? 'meeting'
-                          : 'announcement';
-                      final notification = NotificationModel(
-                        id: 'ann_${DateTime.now().millisecondsSinceEpoch}',
-                        organizationId: user.organizationId,
-                        title: selectedCategory == AnnouncementCategory.meeting
-                            ? '📅 Meeting: ${announcement.title}'
-                            : '📢 ${announcement.title}',
-                        body: announcement.body,
-                        type: notifType,
-                        payload: createdId,
-                        targetBranchId: finalBranchId,
-                        targetRole: selectedAudience == 'executives' ? 'executives' : null,
-                        receivedAt: DateTime.now(),
-                      );
-                      await ref.read(notificationRepositoryProvider).sendNotification(notification);
-                    } catch (_) {}
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    ref.invalidate(announcementsStreamProvider(user.organizationId));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Announcement created successfully')),
-                      );
-                    }
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(backgroundColor: Colors.red, content: Text('Failed to create announcement: $e')),
-                      );
-                    }
-                  }
-                },
-                child: const Text('Create'),
+                          final announcement = AnnouncementModel(
+                            id: '',
+                            organizationId: user.organizationId,
+                            title: titleController.text.trim(),
+                            body: bodyController.text.trim(),
+                            venue: venueText.isNotEmpty ? venueText : null,
+                            category: selectedCategory,
+                            isPinned: isPinned,
+                            announcementDate: finalDateTime,
+                            createdBy: user.uid,
+                            targetAudience: selectedAudience,
+                            targetBranchId: finalBranchId,
+                            targetBranchName: finalBranchName,
+                            createdAt: DateTime.now(),
+                            updatedAt: DateTime.now(),
+                          );
+                          final createdId = await controller.createAnnouncement(announcement);
+                          try {
+                            final notifType = selectedCategory == AnnouncementCategory.meeting
+                                ? 'meeting'
+                                : 'announcement';
+                            final notification = NotificationModel(
+                              id: 'ann_${DateTime.now().millisecondsSinceEpoch}',
+                              organizationId: user.organizationId,
+                              title: selectedCategory == AnnouncementCategory.meeting
+                                  ? '📅 Meeting: ${announcement.title}'
+                                  : '📢 ${announcement.title}',
+                              body: announcement.body,
+                              type: notifType,
+                              payload: createdId,
+                              targetBranchId: finalBranchId,
+                              targetRole: selectedAudience == 'executives' ? 'executives' : null,
+                              receivedAt: DateTime.now(),
+                            );
+                            await ref.read(notificationRepositoryProvider).sendNotification(notification);
+                          } catch (_) {}
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          ref.invalidate(announcementsStreamProvider(user.organizationId));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Announcement created successfully')),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() => isSubmitting = false);
+                            ScaffoldMessenger.of(ctx).showSnackBar(
+                              SnackBar(backgroundColor: Colors.red, content: Text('Failed to create announcement: $e')),
+                            );
+                          }
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Create'),
               ),
             ],
           );
         },
+        ),
       ),
     );
   }
@@ -618,10 +652,18 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
             ),
           ];
 
-    showDialog(
+    bool isSubmitting = false;
+
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
+      builder: (ctx) => _DialogScope(
+        onDispose: () {
+          titleController.dispose();
+          bodyController.dispose();
+          venueController.dispose();
+        },
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) {
           final isMeeting = selectedCategory == AnnouncementCategory.meeting;
           return AlertDialog(
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -858,63 +900,73 @@ class _AnnouncementsScreenState extends ConsumerState<AnnouncementsScreen> {
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
               ElevatedButton(
-                onPressed: () async {
-                  if (titleController.text.trim().isEmpty) return;
-                  try {
-                    final controller = ref.read(announcementControllerProvider);
-                    String? finalBranchId;
-                    String? finalBranchName;
-                    if (selectedAudience == 'branch' || selectedAudience == 'branchExecutives') {
-                      finalBranchId = selectedBranchId;
-                      finalBranchName = selectedBranchName;
-                    } else if (!isNationalOrAdmin) {
-                      finalBranchId = user.branchId;
-                      finalBranchName = user.branchName;
-                    }
+                onPressed: isSubmitting
+                    ? null
+                    : () async {
+                        if (titleController.text.trim().isEmpty) return;
+                        setDialogState(() => isSubmitting = true);
+                        try {
+                          final controller = ref.read(announcementControllerProvider);
+                          String? finalBranchId;
+                          String? finalBranchName;
+                          if (selectedAudience == 'branch' || selectedAudience == 'branchExecutives') {
+                            finalBranchId = selectedBranchId;
+                            finalBranchName = selectedBranchName;
+                          } else if (!isNationalOrAdmin) {
+                            finalBranchId = user.branchId;
+                            finalBranchName = user.branchName;
+                          }
 
-                    final finalDateTime = DateTime(
-                      announcementDate.year,
-                      announcementDate.month,
-                      announcementDate.day,
-                      announcementTime.hour,
-                      announcementTime.minute,
-                    );
-                    final venueText = venueController.text.trim();
+                          final finalDateTime = DateTime(
+                            announcementDate.year,
+                            announcementDate.month,
+                            announcementDate.day,
+                            announcementTime.hour,
+                            announcementTime.minute,
+                          );
+                          final venueText = venueController.text.trim();
 
-                    final updated = announcement.copyWith(
-                      title: titleController.text.trim(),
-                      body: bodyController.text.trim(),
-                      venue: venueText.isNotEmpty ? venueText : null,
-                      category: selectedCategory,
-                      isPinned: isPinned,
-                      announcementDate: finalDateTime,
-                      targetAudience: selectedAudience,
-                      targetBranchId: finalBranchId,
-                      targetBranchName: finalBranchName,
-                    );
-                    await controller.updateAnnouncement(updated);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    ref.invalidate(announcementsStreamProvider(user.organizationId));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Announcement updated successfully')),
-                      );
-                    }
-                  } catch (e) {
-                    if (ctx.mounted) {
-                      ScaffoldMessenger.of(ctx).showSnackBar(
-                        SnackBar(backgroundColor: Colors.red, content: Text('Failed to update announcement: $e')),
-                      );
-                    }
-                  }
-                },
-                child: const Text('Save'),
+                          final updated = announcement.copyWith(
+                            title: titleController.text.trim(),
+                            body: bodyController.text.trim(),
+                            venue: venueText.isNotEmpty ? venueText : null,
+                            category: selectedCategory,
+                            isPinned: isPinned,
+                            announcementDate: finalDateTime,
+                            targetAudience: selectedAudience,
+                            targetBranchId: finalBranchId,
+                            targetBranchName: finalBranchName,
+                          );
+                          await controller.updateAnnouncement(updated);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          ref.invalidate(announcementsStreamProvider(user.organizationId));
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('Announcement updated successfully')),
+                            );
+                          }
+                        } catch (e) {
+                          if (ctx.mounted) {
+                            setDialogState(() => isSubmitting = false);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(backgroundColor: Colors.red, content: Text('Failed to update announcement: $e')),
+                            );
+                          }
+                        }
+                      },
+                child: isSubmitting
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Save'),
               ),
             ],
           );
         },
+        ),
       ),
     );
   }
@@ -1351,4 +1403,28 @@ class _AnnouncementCard extends StatelessWidget {
     ),
   );
 }
+}
+
+class _DialogScope extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onDispose;
+
+  const _DialogScope({
+    required this.child,
+    required this.onDispose,
+  });
+
+  @override
+  State<_DialogScope> createState() => _DialogScopeState();
+}
+
+class _DialogScopeState extends State<_DialogScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

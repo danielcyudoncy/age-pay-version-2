@@ -92,11 +92,13 @@ class AuthService {
 
     final fallback = UserModel(
       uid: firebaseUser.uid,
-      organizationId: firebaseUser.uid,
+      organizationId: '',
       email: firebaseUser.email ?? '',
       displayName: firebaseUser.displayName ?? '',
       phoneNumber: '',
       role: UserRole.member,
+      status: AccountStatus.pendingApproval,
+      isActive: false,
       createdAt: DateTime.now(),
     );
 
@@ -168,6 +170,7 @@ class AuthService {
           'contactEmail': email,
           'contactPhone': phoneNumber,
           'address': '',
+          'createdBy': firebaseUser.uid,
           'isActive': false, // Inactive until co-founder verification and SuperAdmin platform verification
           'openForJoin': false, // Hidden from public join until SuperAdmin platform verification
           'verificationStatus': 'pending_verification',
@@ -295,6 +298,7 @@ class AuthService {
       final member = MemberModel(
         id: '',
         userId: user.uid,
+        organizationId: finalOrgId,
         fullName: displayName,
         email: email,
         phoneNumber: phoneNumber,
@@ -354,11 +358,12 @@ class AuthService {
     String? branchId,
     bool isNationalExecutive = false,
   }) {
-    if (_auth.currentUser == null) {
+    if (_auth.currentUser == null || organizationId.isEmpty) {
       return const Stream.empty();
     }
     return _firestore
         .collection('users')
+        .where('organizationId', isEqualTo: organizationId)
         .snapshots()
         .map((snap) => snap.docs
             .map((d) => UserModel.fromFirestore(d))
@@ -366,11 +371,6 @@ class AuthService {
               final isPending = u.status == AccountStatus.pendingApproval ||
                   (!u.isActive && u.status != AccountStatus.rejected);
               if (!isPending) return false;
-              if (organizationId.isNotEmpty &&
-                  u.organizationId.isNotEmpty &&
-                  u.organizationId != organizationId) {
-                return false;
-              }
               if (isNationalExecutive) {
                 // National executives only approve registrations intended directly for the national body.
                 // Branch-level applicants are strictly approved by their respective branch presidents.
@@ -577,8 +577,7 @@ class AuthService {
   /// organization in this single-organization teaching app. It looks up the
   /// first secretary or admin and uses their organizationId so the member
   /// shares the same tenant as the announcements they should receive.
-  /// Returns the organizationId for a user by reusing the existing
-  /// organization in this single-organization teaching app.
+  /// Returns the verified organizationId for the signed-in user, or '' if none.
   Future<String> getActiveOrganizationId() async {
     final currentUser = _auth.currentUser;
     if (currentUser == null) return '';
@@ -595,42 +594,7 @@ class AuthService {
       }
     }
 
-    final snapshot = await _firestore
-        .collection('users')
-        .where('role', whereIn: [
-          'secretary',
-          'viceSecretary',
-          'superAdmin',
-          'president',
-          'vicePresident',
-          'treasurer',
-        ])
-        .limit(5)
-        .get();
-
-    for (final doc in snapshot.docs) {
-      final data = doc.data();
-      final orgId = data['organizationId'];
-      if (orgId is String && orgId.isNotEmpty && orgId != doc.id) {
-        final orgDoc =
-            await _firestore.collection('organizations').doc(orgId).get();
-        if (orgDoc.exists) return orgId;
-      }
-    }
-
-    // Direct check of organizations collection
-    try {
-      final orgsSnap = await _firestore
-          .collection('organizations')
-          .orderBy('createdAt', descending: true)
-          .limit(1)
-          .get();
-      if (orgsSnap.docs.isNotEmpty) {
-        return orgsSnap.docs.first.id;
-      }
-    } catch (_) {}
-
-    return currentUser.uid;
+    return '';
   }
 
   /// Runs a Firestore write and retries once after force-refreshing the ID
@@ -764,25 +728,8 @@ class AuthService {
             }
           }
 
-          // 7. Fallback to latest organization in organizations collection
-          if (foundOrgId == null || foundOrgId.isEmpty) {
-            final orgListSnap = await _firestore
-                .collection('organizations')
-                .orderBy('createdAt', descending: true)
-                .limit(1)
-                .get();
-            if (orgListSnap.docs.isNotEmpty) {
-              foundOrgId = orgListSnap.docs.first.id;
-            }
-          }
-
           if (foundOrgId != null && foundOrgId.isNotEmpty) {
             user = user.copyWith(organizationId: foundOrgId);
-            _firestore
-                .collection('users')
-                .doc(uid)
-                .update({'organizationId': foundOrgId})
-                .ignore();
           }
         }
         return user;
@@ -897,10 +844,15 @@ class AuthService {
         return await _getUserData(user.uid);
       }
       return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found' || e.code == 'user-disabled') {
+        try {
+          await _auth.signOut();
+        } catch (_) {}
+      }
+      return null;
     } catch (_) {
-      try {
-        await _auth.signOut();
-      } catch (_) {}
+      // Do not sign the user out on transient network/Firestore errors
       return null;
     }
   }

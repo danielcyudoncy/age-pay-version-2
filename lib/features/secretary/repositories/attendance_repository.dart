@@ -37,11 +37,13 @@ class AttendanceRepository {
   }
 
   Stream<List<AttendanceModel>> getAttendanceForOrganization(String organizationId) {
-    Query query = _collection;
-    if (organizationId.isNotEmpty) {
-      query = query.where('organizationId', isEqualTo: organizationId);
+    if (organizationId.isEmpty) {
+      return Stream.value([]);
     }
-    return query.snapshots().map(
+    return _collection
+        .where('organizationId', isEqualTo: organizationId)
+        .snapshots()
+        .map(
           (snapshot) =>
               snapshot.docs
                   .map((doc) => AttendanceModel.fromFirestore(doc))

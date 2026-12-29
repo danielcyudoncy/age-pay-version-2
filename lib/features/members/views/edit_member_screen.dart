@@ -133,6 +133,7 @@ class _EditMemberScreenState extends ConsumerState<EditMemberScreen> {
         Navigator.of(context).pop(true);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _error = e.toString();
         _isLoading = false;

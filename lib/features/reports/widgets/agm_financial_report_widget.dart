@@ -55,8 +55,10 @@ class _AgmFinancialReportWidgetState extends State<AgmFinancialReportWidget>
     final endDate = request.endDate ?? period?.endDate ?? DateTime(2026, 10, 31);
     final balBf = period?.openingBalance ?? 0.0;
 
-    // Filter payments in tenure period
-    final approvedPayments = payments.where((p) {
+    // Filter approved payments in tenure period
+    final approvedPayments = payments
+        .where((p) => p.status == PaymentStatus.approved)
+        .where((p) {
       if (p.createdAt.isBefore(startDate)) return false;
       final endOfDay = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59);
       if (p.createdAt.isAfter(endOfDay)) return false;
@@ -79,8 +81,10 @@ class _AgmFinancialReportWidgetState extends State<AgmFinancialReportWidget>
 
     final totalGrossValue = balBf + branchIncomeSubtotal + nationalSubtotal;
 
-    // Filter expenses in tenure period
-    final periodExpenses = expenses.where((e) {
+    // Filter approved expenses in tenure period
+    final periodExpenses = expenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (e.expenseDate.isBefore(startDate)) return false;
       final endOfDay = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59);
       if (e.expenseDate.isAfter(endOfDay)) return false;
