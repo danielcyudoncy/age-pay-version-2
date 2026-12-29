@@ -47,8 +47,12 @@
 			</array>
 		</dict>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>AgePay requires camera access to capture payment receipts and profile photos.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>AgePay requires microphone access for in-app audio calling between organization members.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>AgePay requires photo library access to upload payment receipts and profile photos.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>
