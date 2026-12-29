@@ -629,7 +629,9 @@ class _ApprovalModalState extends ConsumerState<_ApprovalModal> {
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<UserRole>(
-                    value: _selectedRole,
+                    value: _selectedRole == UserRole.superAdmin
+                        ? UserRole.member
+                        : _selectedRole,
                     dropdownColor: theme.colorScheme.surfaceContainerHighest,
                     isExpanded: true,
                     items: UserRole.values
@@ -691,7 +693,10 @@ class _ApprovalModalState extends ConsumerState<_ApprovalModal> {
                   ),
                   child: DropdownButtonHideUnderline(
                     child: DropdownButton<UserRole?>(
-                      value: _selectedNationalRole,
+                      value: (_selectedNationalRole == UserRole.superAdmin ||
+                              _selectedNationalRole == UserRole.member)
+                          ? null
+                          : _selectedNationalRole,
                       dropdownColor: theme.colorScheme.surfaceContainerHighest,
                       isExpanded: true,
                       hint: Text(
@@ -932,34 +937,32 @@ class _NotificationDetailDialog extends ConsumerWidget {
                         icon: const Icon(Icons.event, size: 18),
                         label: const Text('View Meeting & RSVP'),
                         onPressed: () async {
-                          Navigator.of(context).pop();
+                          final navigator = Navigator.of(context);
+                          final meetingRepo =
+                              ref.read(meetingRepositoryProvider);
                           final meetingId = notification.payload;
+                          navigator.pop();
                           if (meetingId != null && meetingId.isNotEmpty) {
-                            final meeting = await ref
-                                .read(meetingRepositoryProvider)
-                                .getMeetingById(meetingId);
-                            if (context.mounted) {
-                              if (meeting != null) {
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (_) => MeetingDetailScreen(
-                                      meeting: meeting,
-                                      readOnly: true,
-                                    ),
+                            final meeting =
+                                await meetingRepo.getMeetingById(meetingId);
+                            if (meeting != null) {
+                              navigator.push(
+                                MaterialPageRoute(
+                                  builder: (_) => MeetingDetailScreen(
+                                    meeting: meeting,
+                                    readOnly: true,
                                   ),
-                                );
-                                return;
-                              }
+                                ),
+                              );
+                              return;
                             }
                           }
-                          if (context.mounted) {
-                            Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) =>
-                                    const MeetingListScreen(initialTabIndex: 0),
-                              ),
-                            );
-                          }
+                          navigator.push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  const MeetingListScreen(initialTabIndex: 0),
+                            ),
+                          );
                         },
                       ),
                     ),

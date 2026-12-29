@@ -302,45 +302,63 @@ class OrganizationRepository {
     String tier = 'pro',
   }) async {
     final now = DateTime.now();
-    final doc = await _collection.doc(organizationId).get();
-    DateTime currentExpiry = now;
+    final orgRef = _collection.doc(organizationId);
+    final pendingSnaps = await _firestore
+        .collection('license_payments')
+        .where('organizationId', isEqualTo: organizationId)
+        .where('status', isEqualTo: 'pending')
+        .get();
+
+    DateTime newExpiry = now.add(Duration(days: days));
     String orgName = 'Your organisation';
-    if (doc.exists && doc.data() != null) {
+    var approvedAlready = false;
+
+    await _firestore.runTransaction((tx) async {
+      final doc = await tx.get(orgRef);
+      if (!doc.exists || doc.data() == null) {
+        throw Exception('Organisation not found.');
+      }
       final data = doc.data() as Map<String, dynamic>;
       orgName = (data['name'] as String?)?.isNotEmpty == true
           ? data['name'] as String
           : orgName;
-      if (data['subscriptionExpiresAt'] != null) {
-        final parsed = (data['subscriptionExpiresAt'] as Timestamp).toDate();
-        if (parsed.isAfter(now)) {
-          currentExpiry = parsed;
-        }
+      final currentStatus = data['subscriptionStatus'] as String? ?? '';
+      final isTrial = data['isTrial'] == true;
+      final rawExpiry = data['subscriptionExpiresAt'];
+      DateTime? parsedExpiry;
+      if (rawExpiry is Timestamp) {
+        parsedExpiry = rawExpiry.toDate();
+      } else if (rawExpiry is String) {
+        parsedExpiry = DateTime.tryParse(rawExpiry);
       }
-    }
 
-    final newExpiry = currentExpiry.add(Duration(days: days));
-    final batch = _firestore.batch();
+      // Idempotency guard: if already active paid (not trial) and no pending proofs, don't double-extend
+      if (currentStatus == 'active' &&
+          !isTrial &&
+          pendingSnaps.docs.isEmpty &&
+          parsedExpiry != null &&
+          parsedExpiry.isAfter(now.add(const Duration(days: 180)))) {
+        approvedAlready = true;
+        return;
+      }
 
-    batch.update(_collection.doc(organizationId), {
-      'subscriptionTier': tier,
-      'subscriptionStatus': 'active',
-      'isTrial': false,
-      'subscriptionExpiresAt': Timestamp.fromDate(newExpiry),
-      'licenseVerifiedBy': approvedBy,
-      'licenseApprovedAt': Timestamp.fromDate(now),
-      'licenseRejectionReason': FieldValue.delete(),
-      'updatedAt': Timestamp.fromDate(now),
-    });
+      final baseDate =
+          (parsedExpiry != null && parsedExpiry.isAfter(now)) ? parsedExpiry : now;
+      newExpiry = baseDate.add(Duration(days: days));
 
-    // Update any pending license_payments audit records for this organization
-    try {
-      final pendingSnaps = await _firestore
-          .collection('license_payments')
-          .where('organizationId', isEqualTo: organizationId)
-          .where('status', isEqualTo: 'pending')
-          .get();
+      tx.update(orgRef, {
+        'subscriptionTier': tier,
+        'subscriptionStatus': 'active',
+        'isTrial': false,
+        'subscriptionExpiresAt': Timestamp.fromDate(newExpiry),
+        'licenseVerifiedBy': approvedBy,
+        'licenseApprovedAt': Timestamp.fromDate(now),
+        'licenseRejectionReason': FieldValue.delete(),
+        'updatedAt': Timestamp.fromDate(now),
+      });
+
       for (final pDoc in pendingSnaps.docs) {
-        batch.update(pDoc.reference, {
+        tx.update(pDoc.reference, {
           'status': 'approved',
           'verifiedBy': approvedBy,
           'verifiedAt': Timestamp.fromDate(now),
@@ -348,12 +366,14 @@ class OrganizationRepository {
           'updatedAt': Timestamp.fromDate(now),
         });
       }
-    } catch (_) {}
+    });
+
+    if (approvedAlready) return;
 
     // Notify organization executives that their license has been activated
     final expiryText = DateFormat('MMM dd, yyyy').format(newExpiry);
     final notifDoc = _firestore.collection('notifications').doc();
-    batch.set(notifDoc, {
+    await notifDoc.set({
       'id': notifDoc.id,
       'organizationId': organizationId,
       'title': 'Annual License Activated!',
@@ -366,8 +386,6 @@ class OrganizationRepository {
       'receivedAt': Timestamp.fromDate(now),
       'createdAt': Timestamp.fromDate(now),
     });
-
-    await batch.commit();
   }
 
   Future<void> rejectLicenseRenewal(

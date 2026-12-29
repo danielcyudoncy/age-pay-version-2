@@ -25,6 +25,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   bool _isLoading = false;
 
   @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
 
@@ -142,9 +148,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final controller = ref.read(searchControllerProvider);
       final authState = ref.read(authProvider);
       final user = authState.valueOrNull;
-      final orgId = user?.organizationId.isNotEmpty == true ? user!.organizationId : (user?.uid ?? '');
-      final members = await controller.searchMembers(query);
-      final allMeetings = await controller.searchMeetings(query);
+      final orgId = user?.organizationId ?? '';
+      if (orgId.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _results = [];
+            _isLoading = false;
+          });
+        }
+        return;
+      }
+      final members =
+          await controller.searchMembers(query, organizationId: orgId);
+      final allMeetings =
+          await controller.searchMeetings(query, organizationId: orgId);
       final userBranchId = user?.branchId;
       final meetings = allMeetings.where((m) {
         if (userBranchId != null && userBranchId.isNotEmpty) {
@@ -153,18 +170,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         }
         return true;
       }).toList();
-      final allAnnouncements = user != null
-          ? await controller.searchAnnouncements(query, orgId)
-          : <AnnouncementModel>[];
+      final allAnnouncements =
+          await controller.searchAnnouncements(query, orgId);
       final announcements =
           allAnnouncements.where((a) => a.isVisibleTo(user)).toList();
-      final documents = user != null ? await controller.searchDocuments(query, orgId) : [];
+      final documents = await controller.searchDocuments(query, orgId);
+      if (!mounted) return;
       setState(() {
         _results = [...members, ...meetings, ...announcements, ...documents];
         _isLoading = false;
       });
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
   }
 }

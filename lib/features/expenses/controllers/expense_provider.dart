@@ -17,7 +17,10 @@ final expensesStreamProvider = StreamProvider.autoDispose<List<ExpenseModel>>((r
   final isNationalScope = activeScope == ExecutiveScope.national &&
       (user.nationalRole != null || user.role == UserRole.superAdmin);
 
-  return ref.watch(expenseRepositoryProvider).getExpenses().map((expenses) {
+  return ref
+      .watch(expenseRepositoryProvider)
+      .getExpenses(organizationId: user.organizationId)
+      .map((expenses) {
     if (isNationalScope) {
       return expenses.where((e) {
         return e.branchId == 'national' ||
@@ -48,7 +51,10 @@ final pendingExpensesStreamProvider = StreamProvider.autoDispose<List<ExpenseMod
   final isNationalScope = activeScope == ExecutiveScope.national &&
       (user.nationalRole != null || user.role == UserRole.superAdmin);
 
-  return ref.watch(expenseRepositoryProvider).getPendingExpenses().map((expenses) {
+  return ref
+      .watch(expenseRepositoryProvider)
+      .getPendingExpenses(organizationId: user.organizationId)
+      .map((expenses) {
     if (isNationalScope) {
       return expenses.where((e) {
         return e.branchId == 'national' ||

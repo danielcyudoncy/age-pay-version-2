@@ -50,7 +50,14 @@ class _IncomingCallListenerState extends ConsumerState<IncomingCallListener> {
   }
 
   Future<void> _handleIncomingCall(CallSessionModel call) async {
-    final dialogContext = MyApp.navigatorKey.currentContext ?? context;
+    final dialogContext = MyApp.navigatorKey.currentContext;
+    if (dialogContext == null || !dialogContext.mounted) {
+      if (_currentlyShowingCallId == call.id) {
+        _currentlyShowingCallId = null;
+      }
+      return;
+    }
+
     final notifService = NotificationService();
     notifService.showCallNotification(
       callId: call.id,
@@ -58,14 +65,17 @@ class _IncomingCallListenerState extends ConsumerState<IncomingCallListener> {
       callerRole: call.callerRole,
     );
 
-    final accepted = await IncomingCallDialog.show(dialogContext, call);
-
-    await notifService.cancelCallNotification(call.id);
+    bool? accepted;
+    try {
+      accepted = await IncomingCallDialog.show(dialogContext, call);
+    } finally {
+      await notifService.cancelCallNotification(call.id);
+      if (_currentlyShowingCallId == call.id) {
+        _currentlyShowingCallId = null;
+      }
+    }
 
     if (!mounted) return;
-    if (_currentlyShowingCallId == call.id) {
-      _currentlyShowingCallId = null;
-    }
     if (accepted == true) {
       await ref.read(callControllerProvider).acceptCall(
             session: call,

@@ -1,15 +1,23 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class EnvService {
   static Future<void> init() async {
-    await dotenv.load(fileName: '.env');
+    try {
+      await dotenv.load(fileName: '.env');
+    } catch (e) {
+      debugPrint('EnvService init note: $e');
+    }
   }
 
-  static String get firebaseApiKey => dotenv.env['FIREBASE_API_KEY'] ?? '';
-  static String get firebaseWebAppId => dotenv.env['FIREBASE_WEB_APP_ID'] ?? '';
-  static String get firebaseAndroidAppId => dotenv.env['FIREBASE_ANDROID_APP_ID'] ?? '';
-  static String get firebaseIosAppId => dotenv.env['FIREBASE_IOS_APP_ID'] ?? '';
-  static String get firebaseIosClientId => dotenv.env['FIREBASE_IOS_CLIENT_ID'] ?? '';
-  static int get zegoAppId => int.tryParse(dotenv.env['ZEGO_APP_ID']?.trim() ?? '0') ?? 0;
-  static String get zegoAppSign => dotenv.env['ZEGO_APP_SIGN']?.trim() ?? '';
+  static String _get(String key) =>
+      dotenv.isInitialized ? (dotenv.env[key] ?? '') : '';
+
+  static String get firebaseApiKey => _get('FIREBASE_API_KEY');
+  static String get firebaseWebAppId => _get('FIREBASE_WEB_APP_ID');
+  static String get firebaseAndroidAppId => _get('FIREBASE_ANDROID_APP_ID');
+  static String get firebaseIosAppId => _get('FIREBASE_IOS_APP_ID');
+  static String get firebaseIosClientId => _get('FIREBASE_IOS_CLIENT_ID');
+  static int get zegoAppId => int.tryParse(_get('ZEGO_APP_ID').trim()) ?? 0;
+  static String get zegoAppSign => _get('ZEGO_APP_SIGN').trim();
 }

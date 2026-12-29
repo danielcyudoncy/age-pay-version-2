@@ -63,8 +63,9 @@ class _MockReceiptRepo implements ReceiptRepository {
   @override
   Stream<List<ReceiptModel>> getReceiptsByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value([]);
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value([]);
 
   @override
   Future<String> createReceipt(ReceiptModel receipt) async => '';

@@ -357,7 +357,8 @@ class _MockMemberRepo implements MemberRepository {
   _MockMemberRepo(this._member);
 
   @override
-  Stream<List<MemberModel>> getMembers() => Stream.value([_member]);
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
+      Stream.value([_member]);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -372,10 +373,12 @@ class _MockPaymentRepo implements PaymentRepository {
       Stream.value([_payment]);
 
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value([]);
 
   @override
-  Stream<List<PaymentModel>> getAllPayments() => Stream.value([_payment]);
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
+      Stream.value([_payment]);
 
   @override
   Future<PaymentModel?> getPaymentById(String id) async => _payment;
@@ -407,7 +410,7 @@ class _MockObligationRepo implements ObligationRepository {
   _MockObligationRepo(this._obligation);
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() =>
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) =>
       Stream.value([_obligation]);
 
   @override
@@ -454,10 +457,12 @@ class _MockLevyRepo implements LevyRepository {
   _MockLevyRepo(this._levy);
 
   @override
-  Stream<List<LevyModel>> getActiveLevies() => Stream.value([_levy]);
+  Stream<List<LevyModel>> getActiveLevies({String? organizationId}) =>
+      Stream.value([_levy]);
 
   @override
-  Stream<List<LevyModel>> getAllLevies() => Stream.value([_levy]);
+  Stream<List<LevyModel>> getAllLevies({String? organizationId}) =>
+      Stream.value([_levy]);
 
   @override
   Future<LevyModel?> getLevyById(String id) async => _levy;
@@ -480,13 +485,15 @@ class _MockExpenseRepo implements ExpenseRepository {
   _MockExpenseRepo(this._expense);
 
   @override
-  Stream<List<ExpenseModel>> getExpenses() => Stream.value([_expense]);
+  Stream<List<ExpenseModel>> getExpenses({String? organizationId}) =>
+      Stream.value([_expense]);
 
   @override
   Stream<List<ExpenseModel>> getExpensesByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value([_expense]);
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value([_expense]);
 
   @override
   Future<ExpenseModel?> getExpenseById(String id) async => _expense;
@@ -515,8 +522,9 @@ class _MockReceiptRepo implements ReceiptRepository {
   @override
   Stream<List<ReceiptModel>> getReceiptsByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value([_receipt]);
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value([_receipt]);
 
   @override
   Future<ReceiptModel?> getReceiptById(String id) async => _receipt;

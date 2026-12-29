@@ -45,10 +45,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       appBar: AppBar(
         title: const Text('Calendar'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.add),
-            onPressed: () => _showCreateDialog(context, user),
-          ),
+          if (canManage)
+            IconButton(
+              icon: const Icon(Icons.add),
+              onPressed: () => _showCreateDialog(context, user),
+            ),
         ],
       ),
       body: eventsAsync.when(
@@ -94,7 +95,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
                   },
                   onDayLongPressed: (date) {
                     setState(() => _selectedDate = date);
-                    _showCreateDialog(context, user, initialDate: date);
+                    if (canManage) {
+                      _showCreateDialog(context, user, initialDate: date);
+                    }
                   },
                 ),
                 const SizedBox(height: 20),
@@ -189,10 +192,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
         : DateTime.now();
     DateTime endDate = startDate.add(const Duration(hours: 2));
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _DialogScope(
+        onDispose: () {
+          titleController.dispose();
+          descriptionController.dispose();
+          locationController.dispose();
+        },
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('New Event'),
           content: SingleChildScrollView(
             child: Column(
@@ -302,6 +311,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
             ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -315,10 +325,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     DateTime startDate = event.startDate;
     DateTime endDate = event.endDate;
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+      builder: (ctx) => _DialogScope(
+        onDispose: () {
+          titleController.dispose();
+          descriptionController.dispose();
+          locationController.dispose();
+        },
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
           title: const Text('Edit Event'),
           content: SingleChildScrollView(
             child: Column(
@@ -457,6 +473,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               child: const Text('Save'),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -861,4 +878,28 @@ class _EventCard extends StatelessWidget {
       case CalendarEventType.reminder: return Icons.alarm;
     }
   }
+}
+
+class _DialogScope extends StatefulWidget {
+  final Widget child;
+  final VoidCallback onDispose;
+
+  const _DialogScope({
+    required this.child,
+    required this.onDispose,
+  });
+
+  @override
+  State<_DialogScope> createState() => _DialogScopeState();
+}
+
+class _DialogScopeState extends State<_DialogScope> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

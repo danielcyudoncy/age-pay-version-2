@@ -536,29 +536,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
       final sittingDues =
           double.tryParse(_sittingDuesController.text.trim()) ?? 0.0;
 
-      if (_pickedFile != null && _pickedFileName != null) {
-        final meetingId =
-            widget.meeting?.id ??
-            await controller.createMeeting(
-              title: title,
-              venue: venue,
-              organizationId: orgId,
-              meetingDate: _selectedDate!,
-              createdBy: user.uid,
-              targetAudience: _targetAudience,
-              scope: meetingScope,
-              branchId: meetingBranchId,
-              sittingDuesAmount: sittingDues,
-            );
-        final result = await controller.uploadMinutesFile(
-          meetingId,
-          _pickedFile!,
-          _pickedFileName!,
-        );
-        minutesFileUrl = result['url'];
-        minutesFileName = result['name'];
-      }
-
       final id =
           widget.meeting?.id ??
           await controller.createMeeting(
@@ -572,6 +549,16 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
             branchId: meetingBranchId,
             sittingDuesAmount: sittingDues,
           );
+
+      if (_pickedFile != null && _pickedFileName != null) {
+        final result = await controller.uploadMinutesFile(
+          id,
+          _pickedFile!,
+          _pickedFileName!,
+        );
+        minutesFileUrl = result['url'];
+        minutesFileName = result['name'];
+      }
 
       final meeting = MeetingModel(
         id: id,

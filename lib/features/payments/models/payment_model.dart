@@ -24,6 +24,8 @@ class PaymentAllocationModel {
 
 class PaymentModel {
   final String id;
+  final String organizationId;
+  final String? branchId;
   final String memberId;
   final double amount;
   final PaymentMethod method;
@@ -41,6 +43,8 @@ class PaymentModel {
 
   const PaymentModel({
     required this.id,
+    this.organizationId = '',
+    this.branchId,
     required this.memberId,
     this.memberName,
     required this.amount,
@@ -61,6 +65,8 @@ class PaymentModel {
     final data = doc.data() as Map<String, dynamic>;
     return PaymentModel(
       id: doc.id,
+      organizationId: data['organizationId'] ?? '',
+      branchId: data['branchId'] as String?,
       memberId: data['memberId'] ?? '',
       memberName: data['memberName'] as String?,
       amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
@@ -90,6 +96,8 @@ class PaymentModel {
 
   Map<String, dynamic> toFirestore() {
     return {
+      'organizationId': organizationId,
+      if (branchId != null) 'branchId': branchId,
       'memberId': memberId,
       if (memberName != null) 'memberName': memberName,
       'amount': amount,
@@ -115,6 +123,8 @@ class PaymentModel {
 
   PaymentModel copyWith({
     String? id,
+    String? organizationId,
+    String? branchId,
     String? memberId,
     String? memberName,
     double? amount,
@@ -132,6 +142,8 @@ class PaymentModel {
   }) {
     return PaymentModel(
       id: id ?? this.id,
+      organizationId: organizationId ?? this.organizationId,
+      branchId: branchId ?? this.branchId,
       memberId: memberId ?? this.memberId,
       memberName: memberName ?? this.memberName,
       amount: amount ?? this.amount,

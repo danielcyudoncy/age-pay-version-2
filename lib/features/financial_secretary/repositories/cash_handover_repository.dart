@@ -92,19 +92,30 @@ class CashHandoverRepository {
     String? notes,
   }) async {
     final now = DateTime.now();
-    final data = <String, dynamic>{
-      'status': CashHandoverStatus.accepted.name,
-      'receivedBy': receivedBy,
-      'receivedById': receivedById,
-      'acknowledgedAt': Timestamp.fromDate(now),
-      'updatedAt': Timestamp.fromDate(now),
-    };
-    if (bankName != null) data['bankName'] = bankName;
-    if (bankAccountNumber != null) data['bankAccountNumber'] = bankAccountNumber;
-    if (depositSlipUrl != null) data['depositSlipUrl'] = depositSlipUrl;
-    if (notes != null) data['notes'] = notes;
+    final docRef = _collection.doc(handoverId);
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) {
+        throw Exception('Cash handover voucher not found.');
+      }
+      final existing = snap.data() as Map<String, dynamic>? ?? {};
+      if (existing['status'] != CashHandoverStatus.pending.name) {
+        throw Exception('Cash handover has already been processed.');
+      }
+      final data = <String, dynamic>{
+        'status': CashHandoverStatus.accepted.name,
+        'receivedBy': receivedBy,
+        'receivedById': receivedById,
+        'acknowledgedAt': Timestamp.fromDate(now),
+        'updatedAt': Timestamp.fromDate(now),
+      };
+      if (bankName != null) data['bankName'] = bankName;
+      if (bankAccountNumber != null) data['bankAccountNumber'] = bankAccountNumber;
+      if (depositSlipUrl != null) data['depositSlipUrl'] = depositSlipUrl;
+      if (notes != null && notes.isNotEmpty) data['notes'] = notes;
 
-    await _collection.doc(handoverId).update(data);
+      tx.update(docRef, data);
+    });
   }
 
   Future<void> rejectHandover({
@@ -114,13 +125,24 @@ class CashHandoverRepository {
     required String reason,
   }) async {
     final now = DateTime.now();
-    await _collection.doc(handoverId).update({
-      'status': CashHandoverStatus.rejected.name,
-      'receivedBy': receivedBy,
-      'receivedById': receivedById,
-      'acknowledgedAt': Timestamp.fromDate(now),
-      'notes': reason,
-      'updatedAt': Timestamp.fromDate(now),
+    final docRef = _collection.doc(handoverId);
+    await _firestore.runTransaction((tx) async {
+      final snap = await tx.get(docRef);
+      if (!snap.exists) {
+        throw Exception('Cash handover voucher not found.');
+      }
+      final existing = snap.data() as Map<String, dynamic>? ?? {};
+      if (existing['status'] != CashHandoverStatus.pending.name) {
+        throw Exception('Cash handover has already been processed.');
+      }
+      tx.update(docRef, {
+        'status': CashHandoverStatus.rejected.name,
+        'receivedBy': receivedBy,
+        'receivedById': receivedById,
+        'acknowledgedAt': Timestamp.fromDate(now),
+        'rejectionReason': reason,
+        'updatedAt': Timestamp.fromDate(now),
+      });
     });
   }
 }

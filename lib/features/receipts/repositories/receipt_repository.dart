@@ -24,11 +24,16 @@ class ReceiptRepository {
 
   Stream<List<ReceiptModel>> getReceiptsByDateRange(
     DateTime start,
-    DateTime end,
-  ) {
-    return _collection
+    DateTime end, {
+    String? organizationId,
+  }) {
+    Query query = _collection
         .where('paymentDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('paymentDate', isLessThanOrEqualTo: Timestamp.fromDate(end))
+        .where('paymentDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('paymentDate', descending: true)
         .snapshots()
         .map(

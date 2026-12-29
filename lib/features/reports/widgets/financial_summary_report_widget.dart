@@ -41,24 +41,9 @@ class FinancialSummaryReportWidget extends StatelessWidget {
       return true;
     });
 
-    final filteredObligations = obligations.where((o) {
-      final date = o.settledAt ?? o.createdAt;
-      if (startDate != null && date.isBefore(startDate)) return false;
-      if (endDate != null) {
-        final end = DateTime(
-          endDate.year,
-          endDate.month,
-          endDate.day,
-          23,
-          59,
-          59,
-        );
-        if (date.isAfter(end)) return false;
-      }
-      return true;
-    });
-
-    final filteredExpenses = expenses.where((e) {
+    final filteredExpenses = expenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (startDate != null && e.expenseDate.isBefore(startDate)) return false;
       if (endDate != null) {
         final end = DateTime(
@@ -78,10 +63,6 @@ class FinancialSummaryReportWidget extends StatelessWidget {
       0,
       (s, p) => s + p.amount,
     );
-    final obligationsCollections = filteredObligations.fold<double>(
-      0,
-      (s, o) => s + o.paidAmount,
-    );
 
     double onlineTotal = filteredPayments
         .where((p) => p.method == PaymentMethod.online)
@@ -94,10 +75,6 @@ class FinancialSummaryReportWidget extends StatelessWidget {
         .fold<double>(0, (s, p) => s + p.amount);
 
     double totalCollections = paymentsCollections;
-    if (obligationsCollections > paymentsCollections) {
-      totalCollections = obligationsCollections;
-      cashTotal += (obligationsCollections - paymentsCollections);
-    }
 
     final totalExpenses = filteredExpenses.fold<double>(
       0,

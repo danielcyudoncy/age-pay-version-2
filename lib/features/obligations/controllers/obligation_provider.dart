@@ -19,9 +19,12 @@ final allObligationsProvider =
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = activeScope == ExecutiveScope.national;
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
       final repo = ref.watch(obligationRepositoryProvider);
-      final obligationsStream = repo.getAllObligations();
+      final obligationsStream =
+          repo.getAllObligations(organizationId: orgFilter);
 
       if (isNationalScope) {
         // In national scope, stream national-scoped obligations
@@ -150,13 +153,16 @@ class ObligationFilterState {
 
   ObligationFilterState copyWith({
     ObligationStatus? statusFilter,
+    bool clearStatusFilter = false,
     String? searchQuery,
     String? memberIdFilter,
+    bool clearMemberIdFilter = false,
   }) {
     return ObligationFilterState(
-      statusFilter: statusFilter,
+      statusFilter: clearStatusFilter ? null : (statusFilter ?? this.statusFilter),
       searchQuery: searchQuery ?? this.searchQuery,
-      memberIdFilter: memberIdFilter,
+      memberIdFilter:
+          clearMemberIdFilter ? null : (memberIdFilter ?? this.memberIdFilter),
     );
   }
 }

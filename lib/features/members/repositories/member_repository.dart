@@ -12,12 +12,15 @@ class MemberRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<MemberModel>> getMembers() {
+  Stream<List<MemberModel>> getMembers({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .where('isActive', isEqualTo: true)
+    Query query = _collection.where('isActive', isEqualTo: true);
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('createdAt', descending: false)
         .snapshots()
         .map(
@@ -29,11 +32,15 @@ class MemberRepository {
   }
 
   /// Returns all members including active and suspended/inactive records.
-  Stream<List<MemberModel>> getAllMembers() {
+  Stream<List<MemberModel>> getAllMembers({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
+    Query query = _collection;
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('createdAt', descending: false)
         .snapshots()
         .map(
@@ -217,11 +224,16 @@ class MemberRepository {
     }
   }
 
-  Future<List<MemberModel>> searchMembers(String query) async {
-    final snapshot = await _collection
-        .where('isActive', isEqualTo: true)
-        .orderBy('fullName')
-        .get();
+  Future<List<MemberModel>> searchMembers(
+    String query, {
+    String? organizationId,
+  }) async {
+    Query firestoreQuery = _collection.where('isActive', isEqualTo: true);
+    if (organizationId != null && organizationId.isNotEmpty) {
+      firestoreQuery =
+          firestoreQuery.where('organizationId', isEqualTo: organizationId);
+    }
+    final snapshot = await firestoreQuery.orderBy('fullName').get();
 
     final queryLower = query.toLowerCase();
     return snapshot.docs

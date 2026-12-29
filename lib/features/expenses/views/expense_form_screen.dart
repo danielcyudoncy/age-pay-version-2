@@ -47,6 +47,8 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
   bool _isCoFunded = false;
 
   bool get _isEditing => widget.expense != null;
+  bool get _isImmutable =>
+      _isEditing && widget.expense!.status == ExpenseStatus.approved;
 
   @override
   void initState() {
@@ -132,6 +134,14 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
   }
 
   Future<void> _save() async {
+    if (_isImmutable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Approved expenses are immutable and cannot be edited.'),
+        ),
+      );
+      return;
+    }
     final org = ref.read(currentOrganizationProvider).valueOrNull;
     if (org != null && org.isReadOnly) {
       ReadOnlyLicenseDialog.show(
@@ -235,7 +245,13 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
     final dateFormat = DateFormat('MMM dd, yyyy');
 
     return Scaffold(
-      appBar: AppBar(title: Text(_isEditing ? 'Edit Expense' : 'Add Expense')),
+      appBar: AppBar(
+        title: Text(
+          _isImmutable
+              ? 'Approved Expense'
+              : (_isEditing ? 'Edit Expense' : 'Add Expense'),
+        ),
+      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Form(
@@ -521,19 +537,20 @@ class _ExpenseFormScreenState extends ConsumerState<ExpenseFormScreen> {
               const SizedBox(height: 32),
 
               // Save button
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _isSaving ? null : _save,
-                  child: _isSaving
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Text(_isEditing ? 'Update Expense' : 'Save Expense'),
+              if (!_isImmutable)
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: _isSaving ? null : _save,
+                    child: _isSaving
+                        ? const SizedBox(
+                            height: 20,
+                            width: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(_isEditing ? 'Update Expense' : 'Save Expense'),
+                  ),
                 ),
-              ),
               SizedBox(height: MediaQuery.paddingOf(context).bottom + 24),
             ],
           ),

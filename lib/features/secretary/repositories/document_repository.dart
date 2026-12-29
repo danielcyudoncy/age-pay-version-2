@@ -16,6 +16,9 @@ class DocumentRepository {
   CollectionReference get _collection => _firestore.collection(collection);
 
   Stream<List<DocumentModel>> getDocuments(String organizationId) {
+    if (organizationId.isEmpty) {
+      return Stream.value([]);
+    }
     return _collection
         .where('organizationId', isEqualTo: organizationId)
         .orderBy('uploadedAt', descending: true)

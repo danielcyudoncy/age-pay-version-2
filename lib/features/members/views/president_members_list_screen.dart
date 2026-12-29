@@ -182,7 +182,9 @@ class _MembersListTab extends ConsumerWidget {
                           context,
                           MaterialPageRoute(
                             builder: (_) => TreasurerMemberDetailScreen(
-                              memberId: member.userId,
+                              memberId: member.userId.isNotEmpty
+                                  ? member.userId
+                                  : member.id,
                               isReadOnly: true,
                             ),
                           ),

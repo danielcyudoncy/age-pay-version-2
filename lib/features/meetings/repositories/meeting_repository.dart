@@ -21,12 +21,16 @@ class MeetingRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<MeetingModel>> getMeetings() {
+  Stream<List<MeetingModel>> getMeetings({String? organizationId}) {
     try {
       if (FirebaseAuth.instance.currentUser == null) {
         return const Stream.empty();
       }
-      return _collection
+      Query query = _collection;
+      if (organizationId != null && organizationId.isNotEmpty) {
+        query = query.where('organizationId', isEqualTo: organizationId);
+      }
+      return query
           .orderBy('meetingDate', descending: true)
           .snapshots()
           .map(

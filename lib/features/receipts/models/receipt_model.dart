@@ -3,6 +3,8 @@ import '../../../core/constants/enums.dart';
 
 class ReceiptModel {
   final String id;
+  final String organizationId;
+  final String? branchId;
   final String receiptNumber;
   final String paymentId;
   final String memberId;
@@ -16,6 +18,8 @@ class ReceiptModel {
 
   const ReceiptModel({
     required this.id,
+    this.organizationId = '',
+    this.branchId,
     required this.receiptNumber,
     required this.paymentId,
     required this.memberId,
@@ -32,6 +36,8 @@ class ReceiptModel {
     final data = doc.data() as Map<String, dynamic>;
     return ReceiptModel(
       id: doc.id,
+      organizationId: data['organizationId'] ?? '',
+      branchId: data['branchId'] as String?,
       receiptNumber: data['receiptNumber'] ?? '',
       paymentId: data['paymentId'] ?? '',
       memberId: data['memberId'] ?? '',
@@ -52,6 +58,8 @@ class ReceiptModel {
 
   Map<String, dynamic> toFirestore() {
     return {
+      'organizationId': organizationId,
+      if (branchId != null) 'branchId': branchId,
       'receiptNumber': receiptNumber,
       'paymentId': paymentId,
       'memberId': memberId,
@@ -73,6 +81,8 @@ class ReceiptModel {
 
   ReceiptModel copyWith({
     String? id,
+    String? organizationId,
+    String? branchId,
     String? receiptNumber,
     String? paymentId,
     String? memberId,
@@ -86,6 +96,8 @@ class ReceiptModel {
   }) {
     return ReceiptModel(
       id: id ?? this.id,
+      organizationId: organizationId ?? this.organizationId,
+      branchId: branchId ?? this.branchId,
       receiptNumber: receiptNumber ?? this.receiptNumber,
       paymentId: paymentId ?? this.paymentId,
       memberId: memberId ?? this.memberId,

@@ -17,17 +17,30 @@ final meetingsStreamProvider =
       if (user == null) return const Stream.empty();
 
       final activeScope = ref.watch(activeExecutiveScopeProvider);
-      final isNationalScope = activeScope == ExecutiveScope.national;
+      final isNationalScope = activeScope == ExecutiveScope.national &&
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
 
-      return ref.watch(meetingRepositoryProvider).getMeetings().map((meetings) {
+      return ref
+          .watch(meetingRepositoryProvider)
+          .getMeetings(organizationId: orgFilter)
+          .map((meetings) {
+        final orgScoped = user.role == UserRole.superAdmin
+            ? meetings
+            : meetings
+                .where((m) =>
+                    m.organizationId.isEmpty ||
+                    m.organizationId == user.organizationId)
+                .toList();
         if (isNationalScope) {
           // In national scope, show national-tier meetings and conventions
-          return meetings
+          return orgScoped
               .where((m) => m.scope == 'national' || m.branchId == 'national')
               .toList();
         }
         if (user.branchId != null && user.branchId!.isNotEmpty) {
-          return meetings
+          return orgScoped
               .where(
                 (m) =>
                     (m.branchId == user.branchId && m.scope != 'national') ||
@@ -36,10 +49,10 @@ final meetingsStreamProvider =
               .toList();
         }
         if (user.role == UserRole.superAdmin) {
-          return meetings;
+          return orgScoped;
         }
         // If user has no branch assignment, only show national meetings so branch meetings remain private
-        return meetings
+        return orgScoped
             .where((m) => m.scope == 'national' || m.branchId == 'national')
             .toList();
       });

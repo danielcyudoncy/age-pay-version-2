@@ -49,16 +49,15 @@ class NotificationRepository {
       final isExecutive = role == UserRole.president ||
           role == UserRole.vicePresident ||
           role == UserRole.superAdmin;
+      final isSuperAdmin = role == UserRole.superAdmin;
 
-      if (organizationId.isEmpty && !isExecutive) {
+      if (organizationId.isEmpty && !isSuperAdmin) {
         return Stream.value([]);
       }
 
-      final notifsQuery = isExecutive
+      final notifsQuery = isSuperAdmin
           ? _collection
-          : (organizationId.isNotEmpty
-              ? _collection.where('organizationId', isEqualTo: organizationId)
-              : _collection);
+          : _collection.where('organizationId', isEqualTo: organizationId);
 
       final notifsStream = notifsQuery.snapshots().map((snapshot) {
         final items = snapshot.docs
@@ -136,12 +135,24 @@ class NotificationRepository {
         },
       );
 
-      final usersStream = _fs.collection('users').snapshots();
+      final usersStream = (isSuperAdmin || organizationId.isEmpty)
+          ? _fs.collection('users').snapshots()
+          : _fs
+              .collection('users')
+              .where('organizationId', isEqualTo: organizationId)
+              .snapshots();
       usersSub = usersStream.listen(
         (snap) {
           final pendingList = <NotificationModel>[];
           for (final doc in snap.docs) {
             final data = doc.data();
+            final applicantOrg = data['organizationId'] as String? ?? '';
+            if (!isSuperAdmin &&
+                organizationId.isNotEmpty &&
+                applicantOrg.isNotEmpty &&
+                applicantOrg != organizationId) {
+              continue;
+            }
             final statusStr = (data['status'] as String? ?? '').toLowerCase();
             final isActive = data['isActive'] ?? true;
             final isPending = statusStr == 'pendingapproval' ||

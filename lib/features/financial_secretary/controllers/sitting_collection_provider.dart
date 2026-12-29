@@ -43,6 +43,9 @@ final sittingCollectionSummaryProvider =
   if (paymentsAsync.hasError) {
     return AsyncValue.error(paymentsAsync.error!, paymentsAsync.stackTrace ?? StackTrace.current);
   }
+  if (obligationsAsync.hasError) {
+    return AsyncValue.error(obligationsAsync.error!, obligationsAsync.stackTrace ?? StackTrace.current);
+  }
 
   try {
     final payments = paymentsAsync.valueOrNull ?? [];
@@ -51,7 +54,9 @@ final sittingCollectionSummaryProvider =
     final meetings = meetingsAsync.valueOrNull ?? [];
 
     final scopeMode = ref.watch(sittingScopeModeProvider);
-    final targetDate = ref.watch(selectedSittingDateProvider);
+    final selectedDate = ref.watch(selectedSittingDateProvider);
+    final targetDate =
+        scopeMode == SittingScopeMode.today ? DateTime.now() : selectedDate;
     var meetingTitle = ref.watch(selectedSittingMeetingTitleProvider);
 
     // Auto-detect meeting title if none explicitly picked and a meeting is scheduled on targetDate
@@ -126,13 +131,21 @@ final sittingCollectionSummaryProvider =
           break;
       }
 
-      // Breakdown by levy from allocations
+      // Breakdown by levy from allocations (preserve unallocated remainder so totals reconcile)
       if (p.allocations.isNotEmpty) {
+        var allocatedSum = 0.0;
         for (final a in p.allocations) {
+          allocatedSum += a.amount;
           final title = obligationMap[a.obligationId] ??
               (p.notes?.trim().isNotEmpty == true ? p.notes!.trim() : 'General Dues/Levy');
           levyTotals[title] = (levyTotals[title] ?? 0.0) + a.amount;
           levyCounts[title] = (levyCounts[title] ?? 0) + 1;
+        }
+        final unallocated = p.amount - allocatedSum;
+        if (unallocated > 0.01) {
+          const advanceTitle = 'Advance / Unallocated';
+          levyTotals[advanceTitle] = (levyTotals[advanceTitle] ?? 0.0) + unallocated;
+          levyCounts[advanceTitle] = (levyCounts[advanceTitle] ?? 0) + 1;
         }
       } else {
         final title = (p.notes != null && p.notes!.trim().isNotEmpty)

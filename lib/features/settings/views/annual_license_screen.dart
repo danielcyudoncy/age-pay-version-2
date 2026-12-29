@@ -1,5 +1,6 @@
 import 'package:cls/core/theme/app_theme.dart';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show Uint8List, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -32,6 +33,7 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
   final _amountController = TextEditingController();
 
   File? _pickedImage;
+  Uint8List? _pickedImageBytes;
   String? _uploadedImageUrl;
   bool _isUploading = false;
   bool _isSubmitting = false;
@@ -122,8 +124,11 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
     final picked = await picker.pickImage(source: source, imageQuality: 85);
     if (picked == null) return;
 
+    final bytes = kIsWeb ? await picked.readAsBytes() : null;
+    if (!mounted) return;
     setState(() {
-      _pickedImage = File(picked.path);
+      _pickedImage = kIsWeb ? null : File(picked.path);
+      _pickedImageBytes = bytes;
       _isUploading = true;
     });
 
@@ -133,7 +138,16 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
       final storageRef = FirebaseStorage.instance.ref(
         'receipts/licenses/$orgId/$fileName',
       );
-      await storageRef.putFile(_pickedImage!);
+      if (kIsWeb && _pickedImageBytes != null) {
+        await storageRef.putData(
+          _pickedImageBytes!,
+          SettableMetadata(contentType: 'image/jpeg'),
+        );
+      } else if (_pickedImage != null) {
+        await storageRef.putFile(_pickedImage!);
+      } else {
+        throw Exception('No image selected');
+      }
       final downloadUrl = await storageRef.getDownloadURL();
 
       if (mounted) {
@@ -160,10 +174,25 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
     SystemSettingsModel systemSettings,
   ) async {
     if (!_formKey.currentState!.validate()) return;
-    if (_uploadedImageUrl == null && org.licenseProofUrl == null) {
+    final hasRejectedPrevious = org.licenseRejectionReason != null &&
+        org.licenseRejectionReason!.isNotEmpty;
+    final canReuseExisting = org.licenseProofUrl != null && !hasRejectedPrevious;
+    if (_uploadedImageUrl == null && !canReuseExisting) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please upload a photo of the bank transfer slip'),
+          content: Text('Please upload a new photo of the bank transfer slip'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+
+    final fee = double.tryParse(_amountController.text.trim()) ??
+        systemSettings.annualLicenseFee;
+    if (fee <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid positive payment amount'),
           backgroundColor: Colors.orange,
         ),
       );
@@ -174,8 +203,6 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
     try {
       final authUser = ref.read(authProvider).valueOrNull;
       final submittedBy = authUser?.email ?? 'Executive';
-      final fee = double.tryParse(_amountController.text.trim()) ??
-          systemSettings.annualLicenseFee;
 
       final proofUrl = _uploadedImageUrl ?? org.licenseProofUrl!;
 
@@ -324,6 +351,9 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
       ),
     );
 
+    final rejectionText = reasonController.text.trim();
+    reasonController.dispose();
+
     if (confirmed != true) return;
 
     setState(() => _isSubmitting = true);
@@ -334,9 +364,7 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
       await ref.read(organizationRepositoryProvider).rejectLicenseRenewal(
             org.id,
             rejectedBy: adminEmail,
-            reason: reasonController.text.trim().isNotEmpty
-                ? reasonController.text.trim()
-                : null,
+            reason: rejectionText.isNotEmpty ? rejectionText : null,
           );
 
       ref.invalidate(organizationsStreamProvider);
@@ -410,13 +438,25 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
 
           if (!_userEditedAmount && !_amountInitializedFromLive) {
             if (liveSettings != null) {
-              _amountController.text =
-                  liveSettings.annualLicenseFee.toStringAsFixed(0);
               _amountInitializedFromLive = true;
+              final feeText = liveSettings.annualLicenseFee.toStringAsFixed(0);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    !_userEditedAmount &&
+                    _amountController.text != feeText) {
+                  _amountController.text = feeText;
+                }
+              });
             } else if (systemSettingsAsync.hasError &&
                 _amountController.text.isEmpty) {
-              _amountController.text =
-                  systemSettings.annualLicenseFee.toStringAsFixed(0);
+              final feeText = systemSettings.annualLicenseFee.toStringAsFixed(0);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted &&
+                    !_userEditedAmount &&
+                    _amountController.text.isEmpty) {
+                  _amountController.text = feeText;
+                }
+              });
             }
           }
 
@@ -1367,18 +1407,25 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
                     ),
                   ),
                 )
-              else if (_pickedImage != null)
+              else if (_pickedImage != null || _pickedImageBytes != null)
                 Stack(
                   alignment: Alignment.center,
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
-                      child: Image.file(
-                        _pickedImage!,
-                        height: 180,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                      ),
+                      child: _pickedImageBytes != null
+                          ? Image.memory(
+                              _pickedImageBytes!,
+                              height: 180,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            )
+                          : Image.file(
+                              _pickedImage!,
+                              height: 180,
+                              width: double.infinity,
+                              fit: BoxFit.cover,
+                            ),
                     ),
                     Positioned(
                       top: 8,
@@ -1391,6 +1438,7 @@ class _AnnualLicenseScreenState extends ConsumerState<AnnualLicenseScreen> {
                           onPressed: () {
                             setState(() {
                               _pickedImage = null;
+                              _pickedImageBytes = null;
                               _uploadedImageUrl = null;
                             });
                           },

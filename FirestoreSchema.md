@@ -328,19 +328,27 @@ Example
 
 ```json
 {
+  "organizationId": "",
+  "branchId": "",
   "paymentReference": "",
   "memberId": "",
   "contributionId": "",
   "amount": 5000,
   "currency": "NGN",
   "paymentMethod": "paystack",
-  "status": "successful",
+  "status": "approved",
   "providerReference": "",
   "meetingId": "meeting123", // Linked meeting ID for sitting dues / meeting-day contributions
   "paidAt": "",
   "verifiedBy": ""
 }
 ```
+
+---
+
+## Receipts Collection
+
+Top-level `receipts/{receiptId}` records always carry `organizationId` and optional `branchId` alongside `paymentId`, `memberId`, `receiptNumber`, `amount`, `method`, `paymentDate`, and `allocatedObligations`.
 
 ---
 
@@ -391,6 +399,8 @@ Example
 
 ```json
 {
+  "organizationId": "",
+  "branchId": "",
   "title": "",
   "category": "",
   "amount": "",
@@ -400,6 +410,8 @@ Example
   "receiptUrl": ""
 }
 ```
+
+Approved expenses are immutable and cannot be modified or deleted by standard executives.
 
 ---
 
@@ -621,7 +633,12 @@ Stores pending member invitations.
 
 ## File Storage
 
-Firebase Storage structure
+Firebase Storage paths & upload rules cover:
+
+* `/receipts/**` (10 MB upload cap)
+* `/license_proofs/**` (10 MB upload cap)
+* `/meetings/**` (25 MB upload cap)
+* `/documents/**` (25 MB upload cap)
 
 ```text
 organizations/

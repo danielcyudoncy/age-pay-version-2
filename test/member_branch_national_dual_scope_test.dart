@@ -41,7 +41,7 @@ class _MockObligationRepo implements ObligationRepository {
   _MockObligationRepo({this.obligations = const []});
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() =>
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) =>
       Stream.value(obligations);
 
   @override

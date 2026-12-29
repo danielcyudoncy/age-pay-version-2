@@ -297,10 +297,18 @@ class _ExecutiveApprovalQueueCardState
                               border: Border.all(color: AppTheme.statusColor(context, Colors.amber).withValues(alpha: 0.4)),
                             ),
                             child: DropdownButtonHideUnderline(
-                              child: DropdownButton<UserRole>(
-                                value: _assignedRoles[applicant.uid] ??
-                                    applicant.requestedRole ??
-                                    UserRole.member,
+                              child: Builder(
+                                builder: (context) {
+                                  final selectedRole =
+                                      _assignedRoles[applicant.uid] ??
+                                          applicant.requestedRole ??
+                                          UserRole.member;
+                                  final safeRole =
+                                      selectedRole == UserRole.superAdmin
+                                          ? UserRole.member
+                                          : selectedRole;
+                                  return DropdownButton<UserRole>(
+                                    value: safeRole,
                                 dropdownColor: theme.colorScheme.surfaceContainerHighest,
                                 isExpanded: true,
                                 icon: Icon(
@@ -348,6 +356,8 @@ class _ExecutiveApprovalQueueCardState
                                                   newRole);
                                         }
                                       },
+                                  );
+                                },
                               ),
                             ),
                           ),

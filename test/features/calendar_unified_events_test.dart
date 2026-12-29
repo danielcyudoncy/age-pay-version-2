@@ -45,9 +45,11 @@ class _MockPaymentRepo implements PaymentRepository {
   @override
   Stream<List<PaymentModel>> getMemberPayments(String memberId) => Stream.value([]);
   @override
-  Stream<List<PaymentModel>> getAllPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
+      Stream.value([]);
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value([]);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -99,7 +101,8 @@ class _MockMeetingRepo implements MeetingRepository {
   _MockMeetingRepo(this.meetings);
 
   @override
-  Stream<List<MeetingModel>> getMeetings() => Stream.value(meetings);
+  Stream<List<MeetingModel>> getMeetings({String? organizationId}) =>
+      Stream.value(meetings);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -122,7 +125,8 @@ class _MockMemberRepo implements MemberRepository {
   _MockMemberRepo(this.members);
 
   @override
-  Stream<List<MemberModel>> getMembers() => Stream.value(members);
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
+      Stream.value(members);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

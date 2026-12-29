@@ -30,7 +30,8 @@ class _MockMemberRepo implements MemberRepository {
   _MockMemberRepo(this.members);
 
   @override
-  Stream<List<MemberModel>> getMembers() => Stream.value(members);
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
+      Stream.value(members);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

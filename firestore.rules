@@ -159,7 +159,8 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isAuthenticated() &&
-        (request.auth.token.email == 'danielcyudoncy@gmail.com' ||
+        (('email' in request.auth.token &&
+          request.auth.token.email == 'danielcyudoncy@gmail.com') ||
          getUserRole(request.auth.uid) in ['superAdmin', 'SuperAdmin'] ||
          getUserNationalRole(request.auth.uid) in ['superAdmin', 'SuperAdmin']);
     }
@@ -184,6 +185,83 @@ service cloud.firestore {
       return isAuthenticated() &&
         (getUserRole(request.auth.uid) in ['provost', 'Provost', 'chief_provost', 'Chief Provost'] ||
          getUserNationalRole(request.auth.uid) in ['provost', 'Provost', 'chief_provost', 'Chief Provost']);
+    }
+
+    function getUserOrgId(uid) {
+      return exists(/databases/$(database)/documents/users/$(uid)) &&
+        'organizationId' in get(/databases/$(database)/documents/users/$(uid)).data &&
+        get(/databases/$(database)/documents/users/$(uid)).data.organizationId is string
+        ? get(/databases/$(database)/documents/users/$(uid)).data.organizationId
+        : '';
+    }
+
+    function isSameOrg(orgId) {
+      let userOrg = getUserOrgId(request.auth.uid);
+      return userOrg != '' && orgId is string && orgId == userOrg;
+    }
+
+    function resourceInSameOrg() {
+      return ('organizationId' in resource.data) && isSameOrg(resource.data.organizationId);
+    }
+
+    function requestInSameOrg() {
+      return ('organizationId' in request.resource.data) && isSameOrg(request.resource.data.organizationId);
+    }
+
+    function isMemberDocOwner(memberId) {
+      return memberId is string && (
+        memberId == request.auth.uid ||
+        (exists(/databases/$(database)/documents/members/$(memberId)) &&
+         get(/databases/$(database)/documents/members/$(memberId)).data.userId == request.auth.uid)
+      );
+    }
+
+    function isValidCoFounderUserActivation(userId) {
+      let invId = request.resource.data.coFounderInvitationId;
+      let inv = get(/databases/$(database)/documents/co_founder_invitations/$(invId)).data;
+      let invAfter = getAfter(/databases/$(database)/documents/co_founder_invitations/$(invId)).data;
+      return ('coFounderInvitationId' in request.resource.data) &&
+        request.resource.data.coFounderInvitationId is string &&
+        exists(/databases/$(database)/documents/co_founder_invitations/$(invId)) &&
+        inv.status == 'pending' &&
+        invAfter.status == 'approved' &&
+        (
+          (isOwner(userId) &&
+           request.resource.data.role == 'secretary' &&
+           request.resource.data.organizationId == inv.organizationId &&
+           request.resource.data.status == 'approved' &&
+           request.resource.data.isActive == true &&
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny(['nationalRole', 'isNationalExecutive']))
+          ||
+          (userId == inv.presidentUid &&
+           resource.data.organizationId == inv.organizationId &&
+           resource.data.role == 'president' &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'isActive', 'coFounderInvitationId']) &&
+           request.resource.data.status == 'approved' &&
+           request.resource.data.isActive == true)
+        );
+    }
+
+    function isValidCoFounderMemberActivation() {
+      let invId = request.resource.data.coFounderInvitationId;
+      let inv = get(/databases/$(database)/documents/co_founder_invitations/$(invId)).data;
+      let invAfter = getAfter(/databases/$(database)/documents/co_founder_invitations/$(invId)).data;
+      return ('coFounderInvitationId' in request.resource.data) &&
+        request.resource.data.coFounderInvitationId is string &&
+        exists(/databases/$(database)/documents/co_founder_invitations/$(invId)) &&
+        inv.status == 'pending' &&
+        invAfter.status == 'approved' &&
+        resource.data.status in ['pending', 'pending_approval'] &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'organizationId',
+          'branchName',
+          'status',
+          'isActive',
+          'updatedAt',
+          'coFounderInvitationId'
+        ]) &&
+        request.resource.data.status == 'approved' &&
+        request.resource.data.isActive == true;
     }
 
     function isOwner(userId) {
@@ -234,193 +312,293 @@ service cloud.firestore {
     }
 
     match /organizations/{organizationId} {
-      allow read: if isAuthenticated() || isPublicJoinableOrg();
-      allow create: if isAuthenticated() || isSuperAdmin();
+      allow read: if isSuperAdmin() || isSameOrg(organizationId) || isPublicJoinableOrg();
+      allow create: if isSuperAdmin() ||
+        (isAuthenticated() &&
+         (!('verificationStatus' in request.resource.data) || request.resource.data.verificationStatus == 'pending_verification') &&
+         (!('subscriptionTier' in request.resource.data) || request.resource.data.subscriptionTier == 'trial'));
       allow update: if isSuperAdmin() ||
-        (isAuthenticated() && doesNotMutateProtectedOrgFields());
+        (isAuthenticated() && doesNotMutateProtectedOrgFields() &&
+         (isSameOrg(organizationId) ||
+          (resource.data.coFounderVerified != true &&
+           request.resource.data.coFounderVerified == true &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+             'isActive',
+             'openForJoin',
+             'verificationStatus',
+             'coFounderVerified',
+             'secretaryNinOrBvn',
+             'updatedAt'
+           ]))));
       allow delete: if isSuperAdmin();
     }
 
     // ── License Payments Audit Collection ──────────────
     match /license_payments/{paymentId} {
-      allow read: if isSuperAdmin() || isAdminOrTreasurer() || isSecretary();
-      allow create: if isSuperAdmin() || isAdminOrTreasurer() || isSecretary();
+      allow read: if isSuperAdmin() || ((isAdminOrTreasurer() || isSecretary()) && resourceInSameOrg());
+      allow create: if isSuperAdmin() ||
+        ((isAdminOrTreasurer() || isSecretary()) && requestInSameOrg() &&
+         request.resource.data.status == 'pending');
       allow update, delete: if isSuperAdmin();
     }
 
     // ── Branches collection ─────────────────────────────
     match /branches/{branchId} {
       allow read: if true;
-      allow create: if isAuthenticated() || isSuperAdmin();
-      allow update, delete: if isAdminOrTreasurer() || isSuperAdmin();
+      allow create: if isSuperAdmin() ||
+        (isAuthenticated() &&
+         (getUserOrgId(request.auth.uid) == '' || isSameOrg(request.resource.data.organizationId)));
+      allow update, delete: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg());
     }
 
     // ── Co-Founder Invitations collection ───────────────
     match /co_founder_invitations/{invitationId} {
-      allow read, create, update: if isAuthenticated();
+      allow read: if isSuperAdmin() ||
+        resourceInSameOrg() ||
+        (isAuthenticated() && resource.data.status == 'pending');
+      allow create: if isSuperAdmin() ||
+        (isAuthenticated() &&
+         request.resource.data.presidentUid == request.auth.uid &&
+         request.resource.data.status == 'pending' &&
+         exists(/databases/$(database)/documents/organizations/$(request.resource.data.organizationId)) &&
+         get(/databases/$(database)/documents/organizations/$(request.resource.data.organizationId)).data.coFounderVerified != true);
+      allow update: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && resourceInSameOrg()) ||
+        (isAuthenticated() &&
+         resource.data.status == 'pending' &&
+         request.resource.data.status in ['approved', 'rejected'] &&
+         request.resource.data.organizationId == resource.data.organizationId &&
+         request.resource.data.presidentUid == resource.data.presidentUid);
       allow delete: if isSuperAdmin();
     }
 
     // ── Users collection ────────────────────────────────
     match /users/{userId} {
-      allow read: if isAuthenticated();
+      allow read: if isSuperAdmin() || isOwner(userId) || resourceInSameOrg();
       allow create: if isSuperAdmin() ||
-        (isOwner(userId) && request.resource.data.role != 'superAdmin');
-      allow update: if isSuperAdmin() || isAdminOrTreasurer() || isOwner(userId);
+        (isOwner(userId) &&
+         request.resource.data.role in ['member', 'president'] &&
+         (!('nationalRole' in request.resource.data) || request.resource.data.nationalRole == null) &&
+         (!('isNationalExecutive' in request.resource.data) || request.resource.data.isNationalExecutive == false) &&
+         (!('status' in request.resource.data) || request.resource.data.status in ['pending', 'pendingApproval']) &&
+         (!('isActive' in request.resource.data) || request.resource.data.isActive == false));
+      allow update: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && resourceInSameOrg() &&
+         (!('role' in request.resource.data) || !(request.resource.data.role in ['superAdmin', 'SuperAdmin'])) &&
+         (!('nationalRole' in request.resource.data) || !(request.resource.data.nationalRole in ['superAdmin', 'SuperAdmin'])) &&
+         (!('organizationId' in request.resource.data) || request.resource.data.organizationId == resource.data.organizationId)) ||
+        (isOwner(userId) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'role',
+           'nationalRole',
+           'isNationalExecutive',
+           'status',
+           'isActive',
+           'organizationId'
+         ])) ||
+        isValidCoFounderUserActivation(userId);
       allow delete: if isSuperAdmin();
     }
 
     // ── Members collection ──────────────────────────────
     match /members/{memberId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdminOrTreasurer() ||
-        (isAuthenticated() && request.resource.data.userId == request.auth.uid);
-      allow update: if isAdminOrTreasurer() ||
+      allow read: if isSuperAdmin() ||
+        resourceInSameOrg() ||
         (isAuthenticated() && (resource.data.userId == request.auth.uid || resource.id == request.auth.uid));
+      allow create: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && requestInSameOrg()) ||
+        (isAuthenticated() &&
+         request.resource.data.userId == request.auth.uid &&
+         requestInSameOrg() &&
+         (!('status' in request.resource.data) || request.resource.data.status in ['pending', 'pending_approval']) &&
+         (!('isActive' in request.resource.data) || request.resource.data.isActive == false));
+      allow update: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && resourceInSameOrg()) ||
+        (resourceInSameOrg() &&
+         (resource.data.userId == request.auth.uid || resource.id == request.auth.uid) &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+           'organizationId',
+           'status',
+           'isActive',
+           'duesStanding',
+           'openingBalance',
+           'userId'
+         ])) ||
+        isValidCoFounderMemberActivation();
       allow delete: if isSuperAdmin();
     }
 
     // ── Obligations collection ──────────────────────────
     match /obligations/{obligationId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && (
-        isAdminOrTreasurer() ||
-        isProvost() ||
-        request.resource.data.userId == request.auth.uid ||
-        request.resource.data.memberId == request.auth.uid ||
-        (exists(/databases/$(database)/documents/members/$(request.resource.data.memberId)) &&
-         get(/databases/$(database)/documents/members/$(request.resource.data.memberId)).data.userId == request.auth.uid)
-      );
-      allow update: if isAuthenticated() && (
-        isAdminOrTreasurer() ||
-        isProvost() ||
-        resource.data.userId == request.auth.uid ||
-        resource.data.memberId == request.auth.uid
-      );
-      allow delete: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() ||
+        ((isAdminOrTreasurer() || isProvost()) && requestInSameOrg()) ||
+        (isAuthenticated() && requestInSameOrg() &&
+         (('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+          isMemberDocOwner(request.resource.data.memberId)) &&
+         request.resource.data.status == 'unpaid' &&
+         request.resource.data.paidAmount == 0 &&
+         request.resource.data.outstandingBalance == request.resource.data.amount &&
+         (!('isWaived' in request.resource.data) || request.resource.data.isWaived == false));
+      allow update: if isSuperAdmin() ||
+        (resourceInSameOrg() && requestInSameOrg() && (
+          isAdminOrTreasurer() ||
+          isProvost() ||
+          ((('userId' in resource.data && resource.data.userId == request.auth.uid) ||
+            isMemberDocOwner(resource.data.memberId)) &&
+           !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+             'organizationId',
+             'memberId',
+             'userId',
+             'amount',
+             'paidAmount',
+             'outstandingBalance',
+             'status',
+             'isWaived',
+             'waivedReason',
+             'waivedAt',
+             'settledAt'
+           ]))
+        ));
+      allow delete: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg());
     }
 
     // ── Penalty Waivers collection ──────────────────────
     match /penalty_waivers/{waiverId} {
-      allow read: if isAuthenticated();
-      allow create: if isProvost() || isPresident() || isSuperAdmin();
-      allow update: if isPresident() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || ((isProvost() || isPresident()) && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isPresident() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Payments collection ─────────────────────────────
     match /payments/{paymentId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && (
-        isAdminOrTreasurer() ||
-        request.resource.data.memberId == request.auth.uid ||
-        request.resource.data.userId == request.auth.uid
-      );
-      allow update: if isAuthenticated() && (
-        isAdminOrTreasurer() ||
-        resource.data.memberId == request.auth.uid ||
-        resource.data.userId == request.auth.uid
-      );
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && requestInSameOrg()) ||
+        (isAuthenticated() && requestInSameOrg() &&
+         (('userId' in request.resource.data && request.resource.data.userId == request.auth.uid) ||
+          isMemberDocOwner(request.resource.data.memberId)) &&
+         request.resource.data.status == 'pending' &&
+         request.resource.data.amount is number &&
+         request.resource.data.amount > 0);
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Expenses collection ─────────────────────────────
     match /expenses/{expenseId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdminOrTreasurer();
-      allow update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() ||
+        (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg() &&
+         resource.data.status != 'approved');
       allow delete: if isSuperAdmin();
     }
 
     // ── Levies collection ───────────────────────────────
     match /levies/{levyId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdminOrTreasurer();
-      allow update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Receipts collection ─────────────────────────────
     match /receipts/{receiptId} {
-      allow read: if isAuthenticated();
-      allow create: if isAdminOrTreasurer();
-      allow update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Fiscal Periods collection ───────────────────────
     match /fiscal_periods/{fiscalPeriodId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── National Remittances collection ─────────────────
     match /national_remittances/{remittanceId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Cash Handovers collection ───────────────────────
     match /cash_handovers/{handoverId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAdminOrTreasurer();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isAdminOrTreasurer() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isAdminOrTreasurer() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Meetings collection ─────────────────────────────
     match /meetings/{meetingId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isSecretary() || isPresident() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || ((isSecretary() || isPresident()) && requestInSameOrg());
+      allow update: if isSuperAdmin() || ((isSecretary() || isPresident()) && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Announcements collection ────────────────────────
     match /announcements/{announcementId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isSecretary() || isPresident() || isPRO() || isSuperAdmin();
-      allow delete: if isSecretary() || isPresident() || isPRO() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || ((isSecretary() || isPresident() || isPRO()) && requestInSameOrg());
+      allow update, delete: if isSuperAdmin() || ((isSecretary() || isPresident() || isPRO()) && resourceInSameOrg());
     }
 
     // ── Documents collection ────────────────────────────
     match /documents/{documentId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isSecretary() || isPRO() || isSuperAdmin();
-      allow delete: if isSuperAdmin() || isPRO();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || ((isSecretary() || isPRO()) && requestInSameOrg());
+      allow update: if isSuperAdmin() || ((isSecretary() || isPRO()) && resourceInSameOrg() && requestInSameOrg());
+      allow delete: if isSuperAdmin() || (isPRO() && resourceInSameOrg());
     }
 
     // ── Calendar Events collection ──────────────────────
     match /calendar_events/{eventId} {
-      allow read: if isAuthenticated();
-      allow create, update, delete: if isSecretary() || isPRO() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || ((isSecretary() || isPRO()) && requestInSameOrg());
+      allow update, delete: if isSuperAdmin() || ((isSecretary() || isPRO()) && resourceInSameOrg());
     }
 
     // ── Attendance collection ───────────────────────────
     match /attendance/{attendanceId} {
-      allow read: if isAuthenticated();
-      allow create, update: if isSecretary() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() || (isSecretary() && requestInSameOrg());
+      allow update: if isSuperAdmin() || (isSecretary() && resourceInSameOrg() && requestInSameOrg());
       allow delete: if isSuperAdmin();
     }
 
     // ── Meeting RSVPs & Excuses collection ───────────────
     match /meeting_rsvps/{rsvpId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() &&
-        (request.resource.data.memberId == request.auth.uid || isSecretary() || isSuperAdmin());
-      allow update: if isAuthenticated() &&
-        (resource.data.memberId == request.auth.uid || isSecretary() || isSuperAdmin());
-      allow delete: if isAuthenticated() &&
-        (resource.data.memberId == request.auth.uid || isSecretary() || isSuperAdmin());
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() ||
+        (isAuthenticated() && requestInSameOrg() &&
+         (isMemberDocOwner(request.resource.data.memberId) || isSecretary()));
+      allow update, delete: if isSuperAdmin() ||
+        (isAuthenticated() && resourceInSameOrg() &&
+         (isMemberDocOwner(resource.data.memberId) || isSecretary()));
     }
 
     // ── Notifications collection ────────────────────────
     match /notifications/{notificationId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated();
-      allow update: if isAuthenticated();
-      allow delete: if (isAuthenticated() && 'targetUserId' in resource.data && resource.data.targetUserId == request.auth.uid) ||
-        isAdminOrTreasurer() || isSuperAdmin();
+      allow read: if isSuperAdmin() || resourceInSameOrg();
+      allow create: if isSuperAdmin() ||
+        (isAuthenticated() &&
+         (requestInSameOrg() || request.resource.data.type == 'co_founder_invite'));
+      allow update: if isSuperAdmin() ||
+        (resourceInSameOrg() &&
+         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) ||
+          isAdminOrTreasurer() || isSecretary() || isPRO()));
+      allow delete: if isSuperAdmin() ||
+        (resourceInSameOrg() &&
+         (('targetUserId' in resource.data && resource.data.targetUserId == request.auth.uid) ||
+          isAdminOrTreasurer()));
     }
 
     // ── Calls collection ────────────────────────────────
@@ -448,8 +626,7 @@ service cloud.firestore {
     // ── System Settings collection ───────────────────────
     match /system_settings/{settingId} {
       allow read: if true;
-      allow create, update: if isAuthenticated() || isSuperAdmin();
-      allow delete: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin();
     }
   }
 }

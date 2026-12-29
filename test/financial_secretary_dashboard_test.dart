@@ -46,18 +46,21 @@ class _MockAuthService implements AuthService {
 
 class _MockPaymentRepo implements PaymentRepository {
   @override
-  Stream<List<PaymentModel>> getAllPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
+      Stream.value([]);
   @override
   Stream<List<PaymentModel>> getMemberPayments(String memberId) => Stream.value([]);
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value([]);
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value([]);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MockObligationRepo implements ObligationRepository {
   @override
-  Stream<List<ObligationModel>> getAllObligations() => Stream.value([]);
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) =>
+      Stream.value([]);
   @override
   Stream<List<ObligationModel>> getMemberObligations(String memberId) => Stream.value([]);
   @override
@@ -70,18 +73,22 @@ class _MockObligationRepo implements ObligationRepository {
 
 class _MockLevyRepo implements LevyRepository {
   @override
-  Stream<List<LevyModel>> getActiveLevies() => Stream.value([]);
+  Stream<List<LevyModel>> getActiveLevies({String? organizationId}) =>
+      Stream.value([]);
   @override
-  Stream<List<LevyModel>> getAllLevies() => Stream.value([]);
+  Stream<List<LevyModel>> getAllLevies({String? organizationId}) =>
+      Stream.value([]);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _MockExpenseRepo implements ExpenseRepository {
   @override
-  Stream<List<ExpenseModel>> getExpenses() => Stream.value([]);
+  Stream<List<ExpenseModel>> getExpenses({String? organizationId}) =>
+      Stream.value([]);
   @override
-  Stream<List<ExpenseModel>> getPendingExpenses() => Stream.value([]);
+  Stream<List<ExpenseModel>> getPendingExpenses({String? organizationId}) =>
+      Stream.value([]);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -91,7 +98,8 @@ class _MockMemberRepo implements MemberRepository {
   _MockMemberRepo({this.members = const []});
 
   @override
-  Stream<List<MemberModel>> getMembers() => Stream.value(members);
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
+      Stream.value(members);
   @override
   Future<MemberModel?> getMemberById(String id) async => null;
   @override

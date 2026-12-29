@@ -31,31 +31,12 @@ class YearlySummaryReportWidget extends StatelessWidget {
       }
     }
 
-    final monthlyObligations = <int, double>{};
-    for (var i = 1; i <= 12; i++) {
-      monthlyObligations[i] = 0.0;
-    }
-    for (final o in obligations.where((o) => o.paidAmount > 0)) {
-      final d = o.settledAt ?? o.createdAt;
-      if (d.year == year) {
-        monthlyObligations[d.month] = (monthlyObligations[d.month] ?? 0.0) + o.paidAmount;
-      }
-    }
-
-    final paymentsSum = monthlyIncome.values.fold<double>(0, (s, v) => s + v);
-    final obligationsSum = monthlyObligations.values.fold<double>(0, (s, v) => s + v);
-    if (obligationsSum > paymentsSum) {
-      for (var i = 1; i <= 12; i++) {
-        monthlyIncome[i] = monthlyObligations[i] ?? 0.0;
-      }
-    }
-
-    // Monthly Expenses
+    // Monthly Expenses (approved only)
     final monthlyExpenses = <int, double>{};
     for (var i = 1; i <= 12; i++) {
       monthlyExpenses[i] = 0.0;
     }
-    for (final e in expenses) {
+    for (final e in expenses.where((e) => e.status == ExpenseStatus.approved)) {
       if (e.expenseDate.year == year) {
         final m = e.expenseDate.month;
         monthlyExpenses[m] = (monthlyExpenses[m] ?? 0.0) + e.amount;

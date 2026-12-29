@@ -323,7 +323,13 @@ class _ContributionsTab extends ConsumerWidget {
     final theme = Theme.of(context);
     final dateStr = DateFormat('MMM dd, yyyy • h:mm a').format(record.paidAt);
     final initials = record.memberName.trim().isNotEmpty
-        ? record.memberName.trim().split(' ').map((e) => e[0]).take(2).join()
+        ? record.memberName
+            .trim()
+            .split(RegExp(r'\s+'))
+            .where((e) => e.isNotEmpty)
+            .map((e) => e[0])
+            .take(2)
+            .join()
         : 'M';
 
     return Card(
@@ -621,7 +627,13 @@ class _AssemblyDirectoryTab extends ConsumerWidget {
   Widget _buildMemberDirectoryTile(BuildContext context, UserModel member) {
     final theme = Theme.of(context);
     final initials = member.displayName.trim().isNotEmpty
-        ? member.displayName.trim().split(' ').map((e) => e[0]).take(2).join()
+        ? member.displayName
+            .trim()
+            .split(RegExp(r'\s+'))
+            .where((e) => e.isNotEmpty)
+            .map((e) => e[0])
+            .take(2)
+            .join()
         : 'M';
     final hasNationalRole = member.nationalRole != null;
 

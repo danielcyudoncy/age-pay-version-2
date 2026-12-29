@@ -42,6 +42,7 @@ describe('Users collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc(userId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'user1@test.com',
         createdAt: new Date(),
       });
@@ -55,17 +56,19 @@ describe('Users collection', () => {
     await assertFails(ref.get());
   });
 
-  it('allows treasurer to read any user doc', async () => {
+  it('allows treasurer to read user doc in same org', async () => {
     const db = getFirestore({ uid: 'treasurer1' });
     const ref = db.collection('users').doc(userId);
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('users').doc(userId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'user1@test.com',
         createdAt: new Date(),
       });
@@ -73,22 +76,71 @@ describe('Users collection', () => {
     await assertSucceeds(ref.get());
   });
 
-  it('allows authenticated member to read another user doc', async () => {
+  it('allows authenticated member to read another user doc in same org', async () => {
     const db = getFirestore({ uid: 'member2' });
     const ref = db.collection('users').doc(userId);
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('member2').set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member2@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('users').doc(userId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'user1@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.get());
+  });
+
+  it('denies user from reading or updating user doc in another org', async () => {
+    const db = getFirestore({ uid: 'memberOrg1' });
+    const ref = db.collection('users').doc('memberOrg2');
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc('memberOrg1').set({
+        role: 'treasurer',
+        organizationId: 'org1',
+        email: 'm1@test.com',
+        createdAt: new Date(),
+      });
+      await context.firestore().collection('users').doc('memberOrg2').set({
+        role: 'member',
+        organizationId: 'org2',
+        email: 'm2@test.com',
+        createdAt: new Date(),
+      });
+    });
+    await assertFails(ref.get());
+    await assertFails(ref.update({ role: 'treasurer' }));
+  });
+
+  it('denies user from self-escalating role or approval status', async () => {
+    const db = getFirestore({ uid: 'attacker' });
+    const ref = db.collection('users').doc('attacker');
+    await assertFails(ref.set({
+      role: 'treasurer',
+      organizationId: 'org1',
+      status: 'approved',
+      isActive: true,
+      email: 'attacker@test.com',
+      createdAt: new Date(),
+    }));
+
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc('attacker').set({
+        role: 'member',
+        organizationId: 'org1',
+        status: 'pendingApproval',
+        isActive: false,
+        email: 'attacker@test.com',
+        createdAt: new Date(),
+      });
+    });
+    await assertFails(ref.update({ role: 'president', status: 'approved', isActive: true }));
+    await assertSucceeds(ref.update({ displayName: 'Honest Update' }));
   });
 });
 
@@ -103,10 +155,12 @@ describe('Members collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc(userId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'user1@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('members').doc(memberId).set({
+        organizationId: 'org1',
         userId: userId,
         fullName: 'John Doe',
         email: 'user1@test.com',
@@ -123,11 +177,13 @@ describe('Members collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.set({
+      organizationId: 'org1',
       userId: 'newUser',
       fullName: 'New Member',
       email: 'new@test.com',
@@ -146,11 +202,13 @@ describe('Members collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('member1').set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
     });
     await assertFails(ref.set({
+      organizationId: 'org1',
       userId: 'otherUser',
       fullName: 'Other',
       createdAt: new Date(),
@@ -169,10 +227,12 @@ describe('Obligations collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc(memberId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('obligations').doc('obl1').set({
+        organizationId: 'org1',
         memberId: memberId,
         levyId: 'levy1',
         type: 'monthlyDue',
@@ -189,17 +249,51 @@ describe('Obligations collection', () => {
     await assertSucceeds(ref.get());
   });
 
+  it('denies member from self-marking obligation paid or waived', async () => {
+    const db = getFirestore({ uid: memberId });
+    const ref = db.collection('obligations').doc('obl1');
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc(memberId).set({
+        role: 'member',
+        organizationId: 'org1',
+        email: 'member1@test.com',
+        createdAt: new Date(),
+      });
+      await context.firestore().collection('obligations').doc('obl1').set({
+        organizationId: 'org1',
+        memberId: memberId,
+        levyId: 'levy1',
+        type: 'monthlyDue',
+        title: 'June Due',
+        description: 'Monthly due',
+        amount: 100,
+        paidAmount: 0,
+        outstandingBalance: 100,
+        status: 'unpaid',
+        dueDate: new Date(),
+        createdAt: new Date(),
+      });
+    });
+    await assertFails(ref.update({
+      paidAmount: 100,
+      outstandingBalance: 0,
+      status: 'paid',
+    }));
+  });
+
   it('allows treasurer to create obligations', async () => {
     const db = getFirestore({ uid: 'treasurer1' });
     const ref = db.collection('obligations').doc('newObl');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.set({
+      organizationId: 'org1',
       memberId: memberId,
       levyId: 'levy1',
       type: 'monthlyDue',
@@ -219,17 +313,19 @@ describe('Obligations collection', () => {
 describe('Payments collection', () => {
   const memberId = 'member1';
 
-  it('allows member to create their own payment', async () => {
+  it('allows member to create their own pending payment', async () => {
     const db = getFirestore({ uid: memberId });
     const ref = db.collection('payments').doc('pay1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc(memberId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.set({
+      organizationId: 'org1',
       memberId: memberId,
       amount: 100,
       method: 'cash',
@@ -239,17 +335,52 @@ describe('Payments collection', () => {
     }));
   });
 
+  it('denies member from creating an already-approved payment or approving their own payment', async () => {
+    const db = getFirestore({ uid: memberId });
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc(memberId).set({
+        role: 'member',
+        organizationId: 'org1',
+        email: 'member1@test.com',
+        createdAt: new Date(),
+      });
+      await context.firestore().collection('payments').doc('payPending').set({
+        organizationId: 'org1',
+        memberId: memberId,
+        amount: 100,
+        method: 'bankTransfer',
+        status: 'pending',
+        allocations: [],
+        createdAt: new Date(),
+      });
+    });
+    await assertFails(db.collection('payments').doc('payFakeApproved').set({
+      organizationId: 'org1',
+      memberId: memberId,
+      amount: 100,
+      method: 'bankTransfer',
+      status: 'approved',
+      allocations: [],
+      createdAt: new Date(),
+    }));
+    await assertFails(db.collection('payments').doc('payPending').update({
+      status: 'approved',
+    }));
+  });
+
   it('denies member from creating payment for another member', async () => {
     const db = getFirestore({ uid: 'member1' });
     const ref = db.collection('payments').doc('pay1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('member1').set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
     });
     await assertFails(ref.set({
+      organizationId: 'org1',
       memberId: 'otherMember',
       amount: 100,
       method: 'cash',
@@ -259,16 +390,18 @@ describe('Payments collection', () => {
     }));
   });
 
-  it('allows treasurer to read all payments', async () => {
+  it('allows treasurer to read all payments in same org', async () => {
     const db = getFirestore({ uid: 'treasurer1' });
     const ref = db.collection('payments').doc('pay1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('payments').doc('pay1').set({
+        organizationId: 'org1',
         memberId: 'member1',
         amount: 100,
         method: 'cash',
@@ -289,15 +422,18 @@ describe('Expenses collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.set({
+      organizationId: 'org1',
       title: 'Office Supplies',
       description: 'Printer paper',
       amount: 50,
       category: 'administration',
+      status: 'pending',
       createdBy: 'treasurer1',
       expenseDate: new Date(),
       createdAt: new Date(),
@@ -305,16 +441,43 @@ describe('Expenses collection', () => {
     }));
   });
 
-  it('allows authenticated member to read expenses', async () => {
+  it('denies treasurer from modifying an already-approved expense', async () => {
+    const db = getFirestore({ uid: 'treasurer1' });
+    const ref = db.collection('expenses').doc('expApproved');
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc('treasurer1').set({
+        role: 'treasurer',
+        organizationId: 'org1',
+        email: 'treasurer@test.com',
+        createdAt: new Date(),
+      });
+      await context.firestore().collection('expenses').doc('expApproved').set({
+        organizationId: 'org1',
+        title: 'Approved Expense',
+        amount: 500,
+        category: 'administration',
+        status: 'approved',
+        createdBy: 'treasurer1',
+        expenseDate: new Date(),
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    });
+    await assertFails(ref.update({ amount: 9000 }));
+  });
+
+  it('allows authenticated member to read expenses in same org', async () => {
     const db = getFirestore({ uid: 'member1' });
     const ref = db.collection('expenses').doc('exp1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('member1').set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('expenses').doc('exp1').set({
+        organizationId: 'org1',
         title: 'Office Supplies',
         amount: 50,
         category: 'administration',
@@ -336,16 +499,18 @@ describe('Expenses collection', () => {
 
 // ─── Levies collection ───────────────────────────────────────────────────
 describe('Levies collection', () => {
-  it('allows any authenticated user to read levies', async () => {
+  it('allows authenticated member to read levies in same org', async () => {
     const db = getFirestore({ uid: 'member1' });
     const ref = db.collection('levies').doc('levy1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('member1').set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('levies').doc('levy1').set({
+        organizationId: 'org1',
         title: 'Building Fund',
         description: 'Community hall',
         type: 'projectContribution',
@@ -371,16 +536,18 @@ describe('Levies collection', () => {
 describe('Receipts collection', () => {
   const memberId = 'member1';
 
-  it('allows member to read their own receipts', async () => {
+  it('allows member to read their own receipts in same org', async () => {
     const db = getFirestore({ uid: memberId });
     const ref = db.collection('receipts').doc('rcp1');
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc(memberId).set({
         role: 'member',
+        organizationId: 'org1',
         email: 'member1@test.com',
         createdAt: new Date(),
       });
       await context.firestore().collection('receipts').doc('rcp1').set({
+        organizationId: 'org1',
         receiptNumber: 'RCP-001',
         paymentId: 'pay1',
         memberId: memberId,
@@ -401,11 +568,13 @@ describe('Receipts collection', () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       await context.firestore().collection('users').doc('treasurer1').set({
         role: 'treasurer',
+        organizationId: 'org1',
         email: 'treasurer@test.com',
         createdAt: new Date(),
       });
     });
     await assertSucceeds(ref.set({
+      organizationId: 'org1',
       receiptNumber: 'RCP-002',
       paymentId: 'pay2',
       memberId: memberId,
@@ -607,10 +776,11 @@ describe('Announcements collection', () => {
   const orgId = 'org1';
   const announcementId = 'announcement1';
 
-  async function seedUser(uid, role, nationalRole = null) {
+  async function seedUser(uid, role, nationalRole = null, org = orgId) {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const data = {
         role: role,
+        organizationId: org,
         email: `${uid}@test.com`,
         createdAt: new Date(),
       };
@@ -705,10 +875,11 @@ describe('Announcements collection', () => {
 describe('Notifications collection', () => {
   const orgId = 'org1';
 
-  async function seedUser(uid, role, nationalRole = null) {
+  async function seedUser(uid, role, nationalRole = null, org = orgId) {
     await testEnv.withSecurityRulesDisabled(async (context) => {
       const data = {
         role: role,
+        organizationId: org,
         email: `${uid}@test.com`,
         createdAt: new Date(),
       };
@@ -797,5 +968,37 @@ describe('Notifications collection', () => {
     const adminDb = getFirestore({ uid: 'adminUser' });
     const broadcastRef = adminDb.collection('notifications').doc(broadcastDocId);
     await assertSucceeds(broadcastRef.delete());
+  });
+});
+
+// ─── System Settings collection ──────────────────────────────────────────
+describe('System Settings collection', () => {
+  it('denies regular users and org presidents from modifying system_settings', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc('pres1').set({
+        role: 'president',
+        organizationId: 'org1',
+        email: 'pres@test.com',
+        createdAt: new Date(),
+      });
+    });
+    const db = getFirestore({ uid: 'pres1' });
+    await assertFails(db.collection('system_settings').doc('global').set({
+      licenseFee: 0,
+    }));
+  });
+
+  it('allows superAdmin to update system_settings', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().collection('users').doc('sa1').set({
+        role: 'superAdmin',
+        email: 'sa@test.com',
+        createdAt: new Date(),
+      });
+    });
+    const db = getFirestore({ uid: 'sa1' });
+    await assertSucceeds(db.collection('system_settings').doc('global').set({
+      licenseFee: 50000,
+    }));
   });
 });

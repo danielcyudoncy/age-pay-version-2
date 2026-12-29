@@ -98,7 +98,13 @@ class NotificationListNotifier extends StateNotifier<List<NotificationModel>> {
   void addNotification(NotificationModel notification) {
     if (state.any((n) => n.id == notification.id)) return;
     if (_repository != null &&
-        !_repository.isNotificationForUser(notification, _userId, _role)) {
+        !_repository.isNotificationForUser(
+          notification,
+          _userId,
+          _role,
+          branchId: _branchId,
+          isNationalExecutive: _isNationalExecutive,
+        )) {
       return;
     }
     _knownIds.add(notification.id);

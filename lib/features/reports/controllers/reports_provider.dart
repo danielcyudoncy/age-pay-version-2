@@ -70,47 +70,185 @@ final reportsFiscalPeriodRepositoryProvider =
 final reportsMembersStreamProvider =
     StreamProvider.autoDispose<List<MemberModel>>((ref) {
       final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
       final activeScope = ref.watch(activeExecutiveScopeProvider);
       final isNationalScope = activeScope == ExecutiveScope.national &&
-          (user?.nationalRole != null || user?.role == UserRole.superAdmin);
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
 
-      return ref.watch(reportsMemberRepositoryProvider).getMembers().map((members) {
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsMemberRepositoryProvider)
+          .getMembers(organizationId: orgFilter)
+          .map((members) {
+        final orgScoped = user.role == UserRole.superAdmin
+            ? members
+            : members
+                .where((m) =>
+                    (m.organizationId ?? '').isEmpty ||
+                    m.organizationId == user.organizationId)
+                .toList();
         if (isNationalScope) {
-          return members
+          return orgScoped
               .where((m) =>
                   m.isEnrolledInNational ||
                   m.nationalRole != null ||
                   m.branchId == 'national')
               .toList();
         }
-        if (user?.role == UserRole.superAdmin) {
-          return members;
+        if (user.role == UserRole.superAdmin) {
+          return orgScoped;
         }
-        if (user?.branchId != null && user!.branchId!.isNotEmpty) {
-          return members.where((m) => m.branchId == user.branchId).toList();
+        if (user.branchId != null && user.branchId!.isNotEmpty) {
+          return orgScoped.where((m) => m.branchId == user.branchId).toList();
         }
-        return members;
+        return orgScoped;
       });
     });
 
 final reportsAllLeviesStreamProvider =
     StreamProvider.autoDispose<List<LevyModel>>((ref) {
-      return ref.watch(reportsLevyRepositoryProvider).getAllLevies();
+      final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
+      final activeScope = ref.watch(activeExecutiveScopeProvider);
+      final isNationalScope = activeScope == ExecutiveScope.national &&
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
+
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsLevyRepositoryProvider)
+          .getAllLevies(organizationId: orgFilter)
+          .map((levies) {
+        return levies.where((l) {
+          if (user.role != UserRole.superAdmin &&
+              user.organizationId.isNotEmpty &&
+              l.organizationId.isNotEmpty &&
+              l.organizationId != user.organizationId) {
+            return false;
+          }
+          if (isNationalScope) {
+            return l.scope.trim().toLowerCase() == 'national';
+          }
+          if (user.role == UserRole.superAdmin) return true;
+          if (l.scope.trim().toLowerCase() == 'national') return false;
+          if (user.branchId != null &&
+              user.branchId!.isNotEmpty &&
+              l.branchId != null &&
+              l.branchId!.isNotEmpty) {
+            return l.branchId == user.branchId;
+          }
+          return true;
+        }).toList();
+      });
     });
 
 final reportsAllObligationsStreamProvider =
     StreamProvider.autoDispose<List<ObligationModel>>((ref) {
-      return ref.watch(reportsObligationRepositoryProvider).getAllObligations();
+      final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
+      final activeScope = ref.watch(activeExecutiveScopeProvider);
+      final isNationalScope = activeScope == ExecutiveScope.national &&
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
+
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsObligationRepositoryProvider)
+          .getAllObligations(organizationId: orgFilter)
+          .map((obligations) {
+        return obligations.where((o) {
+          if (user.role != UserRole.superAdmin &&
+              user.organizationId.isNotEmpty &&
+              o.organizationId.isNotEmpty &&
+              o.organizationId != user.organizationId) {
+            return false;
+          }
+          if (isNationalScope) {
+            return o.scope.trim().toLowerCase() == 'national';
+          }
+          if (user.role == UserRole.superAdmin) return true;
+          if (o.scope.trim().toLowerCase() == 'national') return false;
+          if (user.branchId != null &&
+              user.branchId!.isNotEmpty &&
+              o.branchId != null &&
+              o.branchId!.isNotEmpty) {
+            return o.branchId == user.branchId;
+          }
+          return true;
+        }).toList();
+      });
     });
 
 final reportsAllPaymentsStreamProvider =
     StreamProvider.autoDispose<List<PaymentModel>>((ref) {
-      return ref.watch(reportsPaymentRepositoryProvider).getAllPayments();
+      final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsPaymentRepositoryProvider)
+          .getAllPayments(organizationId: orgFilter)
+          .map((payments) {
+        return payments.where((p) {
+          if (user.role != UserRole.superAdmin &&
+              user.organizationId.isNotEmpty &&
+              p.organizationId.isNotEmpty &&
+              p.organizationId != user.organizationId) {
+            return false;
+          }
+          if (user.role != UserRole.superAdmin &&
+              user.branchId != null &&
+              user.branchId!.isNotEmpty &&
+              p.branchId != null &&
+              p.branchId!.isNotEmpty) {
+            return p.branchId == user.branchId;
+          }
+          return true;
+        }).toList();
+      });
     });
 
 final reportsAllExpensesStreamProvider =
     StreamProvider.autoDispose<List<ExpenseModel>>((ref) {
-      return ref.watch(reportsExpenseRepositoryProvider).getExpenses();
+      final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
+      final activeScope = ref.watch(activeExecutiveScopeProvider);
+      final isNationalScope = activeScope == ExecutiveScope.national &&
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsExpenseRepositoryProvider)
+          .getExpenses(organizationId: orgFilter)
+          .map((expenses) {
+        return expenses.where((e) {
+          if (user.role != UserRole.superAdmin &&
+              user.organizationId.isNotEmpty &&
+              e.organizationId.isNotEmpty &&
+              e.organizationId != user.organizationId) {
+            return false;
+          }
+          if (isNationalScope) {
+            return e.branchId == 'national' ||
+                ((user.branchId == null || user.branchId!.isEmpty) &&
+                    (e.branchId == null || e.branchId!.isEmpty));
+          }
+          if (user.role == UserRole.superAdmin) return true;
+          if (user.branchId != null &&
+              user.branchId!.isNotEmpty &&
+              e.branchId != null &&
+              e.branchId!.isNotEmpty) {
+            return e.branchId == user.branchId;
+          }
+          return true;
+        }).toList();
+      });
     });
 
 final reportsMeetingRepositoryProvider = Provider<MeetingRepository>((ref) {
@@ -119,7 +257,40 @@ final reportsMeetingRepositoryProvider = Provider<MeetingRepository>((ref) {
 
 final reportsAllMeetingsStreamProvider =
     StreamProvider.autoDispose<List<MeetingModel>>((ref) {
-      return ref.watch(reportsMeetingRepositoryProvider).getMeetings();
+      final user = ref.watch(authProvider).valueOrNull;
+      if (user == null) return const Stream.empty();
+      final activeScope = ref.watch(activeExecutiveScopeProvider);
+      final isNationalScope = activeScope == ExecutiveScope.national &&
+          (user.nationalRole != null || user.role == UserRole.superAdmin);
+
+      final orgFilter =
+          user.role == UserRole.superAdmin ? null : user.organizationId;
+
+      return ref
+          .watch(reportsMeetingRepositoryProvider)
+          .getMeetings(organizationId: orgFilter)
+          .map((meetings) {
+        return meetings.where((m) {
+          if (user.role != UserRole.superAdmin &&
+              user.organizationId.isNotEmpty &&
+              m.organizationId.isNotEmpty &&
+              m.organizationId != user.organizationId) {
+            return false;
+          }
+          if (isNationalScope) {
+            return m.scope.trim().toLowerCase() == 'national';
+          }
+          if (user.role == UserRole.superAdmin) return true;
+          if (m.scope.trim().toLowerCase() == 'national') return false;
+          if (user.branchId != null &&
+              user.branchId!.isNotEmpty &&
+              m.branchId != null &&
+              m.branchId!.isNotEmpty) {
+            return m.branchId == user.branchId;
+          }
+          return true;
+        }).toList();
+      });
     });
 
 final pdfGenerationProvider = FutureProvider.family<Uint8List, ReportRequest>((

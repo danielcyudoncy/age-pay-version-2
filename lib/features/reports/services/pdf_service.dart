@@ -344,12 +344,18 @@ class PdfService {
       0,
       (sum, o) => sum + o.paidAmount,
     );
+    final levyObligationIds = obligations.map((o) => o.id).toSet();
     final totalCollectedFromPayments = payments
         .where((p) => p.status == PaymentStatus.approved)
-        .fold<double>(0, (sum, p) => sum + p.amount);
-    final totalCollected = totalCollectedFromPayments >= totalCollectedFromObligations
-        ? totalCollectedFromPayments
-        : totalCollectedFromObligations;
+        .fold<double>(0, (sum, p) {
+      final allocated = p.allocations
+          .where((a) => levyObligationIds.contains(a.obligationId))
+          .fold<double>(0, (asum, a) => asum + a.amount);
+      return sum + (allocated > 0 ? allocated : p.amount);
+    });
+    final totalCollected = totalCollectedFromObligations > 0
+        ? totalCollectedFromObligations
+        : totalCollectedFromPayments;
 
     final totalOutstanding = obligations.fold<double>(
       0,
@@ -476,31 +482,12 @@ class PdfService {
     for (var i = 1; i <= 12; i++) {
       monthlyObligationsPaid[i] = 0.0;
     }
-    for (final o in obligations.where((o) => o.paidAmount > 0)) {
-      final date = o.settledAt ?? o.createdAt;
-      if (date.year == year) {
-        final m = date.month;
-        monthlyObligationsPaid[m] =
-            (monthlyObligationsPaid[m] ?? 0.0) + o.paidAmount;
-      }
-    }
-
-    final paymentsYearSum =
-        monthlyIncome.values.fold<double>(0, (s, v) => s + v);
-    final obligationsYearSum =
-        monthlyObligationsPaid.values.fold<double>(0, (s, v) => s + v);
-
-    if (obligationsYearSum > paymentsYearSum) {
-      for (var i = 1; i <= 12; i++) {
-        monthlyIncome[i] = monthlyObligationsPaid[i] ?? 0.0;
-      }
-    }
 
     final monthlyExpenses = <int, double>{};
     for (var i = 1; i <= 12; i++) {
       monthlyExpenses[i] = 0.0;
     }
-    for (final e in expenses) {
+    for (final e in expenses.where((e) => e.status == ExpenseStatus.approved)) {
       final m = e.expenseDate.month;
       if (e.expenseDate.year == year) {
         monthlyExpenses[m] = (monthlyExpenses[m] ?? 0.0) + e.amount;
@@ -661,7 +648,9 @@ class PdfService {
 
     final pdf = pw.Document();
 
-    final filtered = expenses.where((e) {
+    final filtered = expenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (startDate != null && e.expenseDate.isBefore(startDate)) return false;
       if (endDate != null) {
         final end = DateTime(
@@ -787,7 +776,9 @@ class PdfService {
       return true;
     });
 
-    final filteredExpenses = expenses.where((e) {
+    final filteredExpenses = expenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (startDate != null && e.expenseDate.isBefore(startDate)) return false;
       if (endDate != null) {
         final end = DateTime(
@@ -803,30 +794,9 @@ class PdfService {
       return true;
     });
 
-    final filteredObligations = obligations.where((o) {
-      final date = o.settledAt ?? o.createdAt;
-      if (startDate != null && date.isBefore(startDate)) return false;
-      if (endDate != null) {
-        final end = DateTime(
-          endDate.year,
-          endDate.month,
-          endDate.day,
-          23,
-          59,
-          59,
-        );
-        if (date.isAfter(end)) return false;
-      }
-      return true;
-    });
-
     final paymentsCollections = filteredPayments.fold<double>(
       0,
       (sum, p) => sum + p.amount,
-    );
-    final obligationsCollections = filteredObligations.fold<double>(
-      0,
-      (sum, o) => sum + o.paidAmount,
     );
 
     double onlineTotal = filteredPayments
@@ -840,10 +810,6 @@ class PdfService {
         .fold<double>(0, (sum, p) => sum + p.amount);
 
     double totalCollections = paymentsCollections;
-    if (obligationsCollections > paymentsCollections) {
-      totalCollections = obligationsCollections;
-      cashTotal += (obligationsCollections - paymentsCollections);
-    }
 
     final totalExpenses = filteredExpenses.fold<double>(
       0,
@@ -1000,7 +966,9 @@ class PdfService {
     final eDate = endDate ?? fiscalPeriod?.endDate ?? DateTime(2026, 10, 31);
     final balBf = fiscalPeriod?.openingBalance ?? 0.0;
 
-    final approvedPayments = payments.where((p) {
+    final approvedPayments = payments
+        .where((p) => p.status == PaymentStatus.approved)
+        .where((p) {
       if (p.createdAt.isBefore(sDate)) return false;
       final endOfDay = DateTime(eDate.year, eDate.month, eDate.day, 23, 59, 59);
       if (p.createdAt.isAfter(endOfDay)) return false;
@@ -1029,7 +997,9 @@ class PdfService {
 
     final totalGrossValue = balBf + branchIncomeSubtotal + nationalSubtotal;
 
-    final periodExpenses = expenses.where((e) {
+    final periodExpenses = expenses
+        .where((e) => e.status == ExpenseStatus.approved)
+        .where((e) {
       if (e.expenseDate.isBefore(sDate)) return false;
       final endOfDay = DateTime(eDate.year, eDate.month, eDate.day, 23, 59, 59);
       if (e.expenseDate.isAfter(endOfDay)) return false;

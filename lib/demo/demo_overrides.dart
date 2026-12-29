@@ -139,7 +139,7 @@ class DemoMemberRepository implements MemberRepository {
   final List<MemberModel> _members = [];
 
   @override
-  Stream<List<MemberModel>> getMembers() =>
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
       Stream.value(List.unmodifiable(_members));
 
   @override
@@ -165,12 +165,13 @@ class DemoPaymentRepository implements PaymentRepository {
       Stream.value(_payments.where((p) => p.memberId == memberId).toList());
 
   @override
-  Stream<List<PaymentModel>> getPendingPayments() => Stream.value(
-    _payments.where((p) => p.status == PaymentStatus.pending).toList(),
-  );
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) =>
+      Stream.value(
+        _payments.where((p) => p.status == PaymentStatus.pending).toList(),
+      );
 
   @override
-  Stream<List<PaymentModel>> getAllPayments() =>
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) =>
       Stream.value(List.unmodifiable(_payments));
 
   @override
@@ -217,7 +218,7 @@ class DemoObligationRepository implements ObligationRepository {
   final List<ObligationModel> _obligations = [];
 
   @override
-  Stream<List<ObligationModel>> getAllObligations() =>
+  Stream<List<ObligationModel>> getAllObligations({String? organizationId}) =>
       Stream.value(List.unmodifiable(_obligations));
 
   @override
@@ -293,11 +294,11 @@ class DemoLevyRepository implements LevyRepository {
   final List<LevyModel> _levies = [];
 
   @override
-  Stream<List<LevyModel>> getAllLevies() =>
+  Stream<List<LevyModel>> getAllLevies({String? organizationId}) =>
       Stream.value(List.unmodifiable(_levies));
 
   @override
-  Stream<List<LevyModel>> getActiveLevies() =>
+  Stream<List<LevyModel>> getActiveLevies({String? organizationId}) =>
       Stream.value(_levies.where((l) => l.isActive).toList());
 
   @override
@@ -327,14 +328,15 @@ class DemoExpenseRepository implements ExpenseRepository {
   final List<ExpenseModel> _expenses = [];
 
   @override
-  Stream<List<ExpenseModel>> getExpenses() =>
+  Stream<List<ExpenseModel>> getExpenses({String? organizationId}) =>
       Stream.value(List.unmodifiable(_expenses));
 
   @override
   Stream<List<ExpenseModel>> getExpensesByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value(
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value(
     _expenses
         .where(
           (e) =>
@@ -380,8 +382,9 @@ class DemoReceiptRepository implements ReceiptRepository {
   @override
   Stream<List<ReceiptModel>> getReceiptsByDateRange(
     DateTime start,
-    DateTime end,
-  ) => Stream.value(
+    DateTime end, {
+    String? organizationId,
+  }) => Stream.value(
     _receipts
         .where(
           (r) =>

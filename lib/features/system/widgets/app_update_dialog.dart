@@ -21,8 +21,11 @@ class AppUpdateDialog extends StatefulWidget {
   ) {
     return showDialog<void>(
       context: context,
-      barrierDismissible: true,
-      builder: (ctx) => AppUpdateDialog(settings: settings),
+      barrierDismissible: !settings.forceUpdate,
+      builder: (ctx) => PopScope(
+        canPop: !settings.forceUpdate,
+        child: AppUpdateDialog(settings: settings),
+      ),
     );
   }
 

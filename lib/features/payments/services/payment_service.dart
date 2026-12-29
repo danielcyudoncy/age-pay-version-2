@@ -91,9 +91,72 @@ abstract class PaymentService {
 
 class CloudFunctionPaymentService implements PaymentService {
   final FirebaseFunctions _functions;
+  final FirebaseFirestore _firestore;
 
-  CloudFunctionPaymentService({FirebaseFunctions? functions})
-    : _functions = functions ?? FirebaseFunctions.instance;
+  CloudFunctionPaymentService({
+    FirebaseFunctions? functions,
+    FirebaseFirestore? firestore,
+  })  : _functions = functions ?? FirebaseFunctions.instance,
+        _firestore = firestore ?? FirebaseFirestore.instance;
+
+  bool _shouldFallbackToFirestore(Object error) {
+    if (error is FirebaseFunctionsException) {
+      return error.code == 'not-found' ||
+          error.code == 'unavailable' ||
+          error.code == 'unimplemented';
+    }
+    return false;
+  }
+
+  Future<Map<String, String?>> _resolveMemberContext(
+    String memberId, {
+    String? fallbackName,
+  }) async {
+    String? organizationId;
+    String? branchId;
+    String? resolvedName =
+        (fallbackName != null && fallbackName.isNotEmpty) ? fallbackName : null;
+    try {
+      final memDoc = await _firestore.collection('members').doc(memberId).get();
+      if (memDoc.exists) {
+        final d = memDoc.data() ?? {};
+        organizationId = d['organizationId'] as String?;
+        branchId = d['branchId'] as String?;
+        resolvedName ??= d['fullName'] as String?;
+      } else {
+        final memByUid = await _firestore
+            .collection('members')
+            .where('userId', isEqualTo: memberId)
+            .limit(1)
+            .get();
+        if (memByUid.docs.isNotEmpty) {
+          final d = memByUid.docs.first.data();
+          organizationId = d['organizationId'] as String?;
+          branchId = d['branchId'] as String?;
+          resolvedName ??= d['fullName'] as String?;
+        }
+      }
+      if (organizationId == null || organizationId.isEmpty || resolvedName == null) {
+        final userDoc = await _firestore.collection('users').doc(memberId).get();
+        if (userDoc.exists) {
+          final u = userDoc.data() ?? {};
+          organizationId ??= u['organizationId'] as String?;
+          branchId ??= u['branchId'] as String?;
+          resolvedName ??= u['displayName'] as String?;
+        }
+      }
+    } catch (_) {}
+    return {
+      'organizationId': organizationId,
+      'branchId': branchId,
+      'memberName': resolvedName,
+    };
+  }
+
+  String _shortCode(String id) {
+    final upper = id.toUpperCase();
+    return upper.length >= 6 ? upper.substring(0, 6) : upper;
+  }
 
   @override
   Future<PaymentInitResult> initializePayment({
@@ -186,6 +249,11 @@ class CloudFunctionPaymentService implements PaymentService {
     required String recordedBy,
     String? meetingId,
   }) async {
+    final ctx = await _resolveMemberContext(memberId);
+    final orgId = ctx['organizationId'] ?? '';
+    final branchId = ctx['branchId'];
+    final memberName = ctx['memberName'];
+
     try {
       final callable = _functions.httpsCallable('recordCashPayment');
       final response = await callable.call({
@@ -194,6 +262,9 @@ class CloudFunctionPaymentService implements PaymentService {
         'amount': amount,
         'notes': notes,
         'recordedBy': recordedBy,
+        'organizationId': orgId,
+        'branchId': ?branchId,
+        'memberName': ?memberName,
         'meetingId': ?meetingId,
       });
 
@@ -203,77 +274,59 @@ class CloudFunctionPaymentService implements PaymentService {
         receiptId: data['receiptId'] ?? '',
         receiptNumber: data['receiptNumber'] ?? '',
       );
-    } catch (_) {
-      // Direct Firestore fallback
+    } catch (fnError) {
+      if (!_shouldFallbackToFirestore(fnError)) {
+        if (fnError is FirebaseFunctionsException) {
+          throw PaymentException(fnError.message ?? 'Failed to record cash payment');
+        }
+        throw PaymentException('Failed to record cash payment: $fnError');
+      }
+
+      // Direct Firestore transactional fallback when Cloud Function is unavailable
       try {
         final now = DateTime.now();
-        final allocations = obligationIds
-            .map((id) => PaymentAllocationModel(
-                  obligationId: id,
-                  amount: amount /
-                      (obligationIds.isNotEmpty ? obligationIds.length : 1),
-                ))
-            .toList();
-
-        final docRef = FirebaseFirestore.instance.collection('payments').doc();
+        final docRef = _firestore.collection('payments').doc();
+        final receiptDocRef = _firestore.collection('receipts').doc();
         final paymentReference = 'PAY-${now.millisecondsSinceEpoch}';
-        final receiptId = 'RCP-${docRef.id.substring(0, 6).toUpperCase()}';
+        final receiptId = 'RCP-${_shortCode(docRef.id)}';
         final receiptNumber = 'REC-${now.millisecondsSinceEpoch}';
 
-        final payment = PaymentModel(
-          id: docRef.id,
-          memberId: memberId,
-          amount: amount,
-          method: PaymentMethod.cash,
-          status: PaymentStatus.approved,
-          allocations: allocations,
-          receiptUrl: null,
-          notes: notes,
-          verifiedBy: recordedBy,
-          verifiedAt: now,
-          createdAt: now,
-          meetingId: meetingId,
-        );
+        await _firestore.runTransaction((tx) async {
+          final obRefs = obligationIds
+              .map((id) => _firestore.collection('obligations').doc(id))
+              .toList();
+          final obSnaps = <DocumentSnapshot>[];
+          for (final obRef in obRefs) {
+            obSnaps.add(await tx.get(obRef));
+          }
 
-        final firestoreData = payment.toFirestore();
-        firestoreData['paymentReference'] = paymentReference;
-        firestoreData['receiptId'] = receiptId;
-        firestoreData['receiptNumber'] = receiptNumber;
-
-        await docRef.set(firestoreData);
-
-        // Create receipt document in Firestore
-        final receiptDocRef =
-            FirebaseFirestore.instance.collection('receipts').doc();
-        await receiptDocRef.set({
-          'receiptNumber': receiptNumber,
-          'paymentId': docRef.id,
-          'paymentReference': paymentReference,
-          'memberId': memberId,
-          'amount': amount,
-          'method': 'cash',
-          'paymentDate': Timestamp.fromDate(now),
-          'allocatedObligations': allocations.map((a) => a.toMap()).toList(),
-          'createdAt': Timestamp.fromDate(now),
-        });
-
-        // Update obligations
-        for (final obId in obligationIds) {
-          final obRef =
-              FirebaseFirestore.instance.collection('obligations').doc(obId);
-          final obSnap = await obRef.get();
-          if (obSnap.exists) {
-            final obData = obSnap.data() ?? {};
-            final currentPaid =
-                (obData['paidAmount'] as num?)?.toDouble() ?? 0.0;
+          double remaining = amount;
+          final allocations = <PaymentAllocationModel>[];
+          for (final obSnap in obSnaps) {
+            if (!obSnap.exists || remaining <= 0.001) continue;
+            final obData = (obSnap.data() as Map<String, dynamic>?) ?? {};
+            final currentPaid = (obData['paidAmount'] as num?)?.toDouble() ?? 0.0;
             final totalAmount = (obData['amount'] as num?)?.toDouble() ?? 0.0;
-            final allocAmount = amount / obligationIds.length;
+            final currentOutstanding = obData['outstandingBalance'] != null
+                ? ((obData['outstandingBalance'] as num).toDouble())
+                    .clamp(0.0, double.infinity)
+                : (totalAmount - currentPaid).clamp(0.0, double.infinity);
+            if (currentOutstanding <= 0.001) continue;
+
+            final allocAmount =
+                remaining < currentOutstanding ? remaining : currentOutstanding;
+            remaining -= allocAmount;
+            allocations.add(PaymentAllocationModel(
+              obligationId: obSnap.id,
+              amount: allocAmount,
+            ));
+
             final newPaid = currentPaid + allocAmount;
-            final newObStatus = newPaid >= totalAmount
-                ? 'paid'
-                : (newPaid > 0 ? 'partial' : 'unpaid');
             final newOutstanding =
                 (totalAmount - newPaid).clamp(0.0, double.infinity);
+            final newObStatus = newOutstanding <= 0.01
+                ? 'paid'
+                : (newPaid > 0 ? 'partial' : 'unpaid');
             final obUpdates = <String, dynamic>{
               'paidAmount': newPaid,
               'outstandingBalance': newOutstanding,
@@ -283,9 +336,48 @@ class CloudFunctionPaymentService implements PaymentService {
             if (newObStatus == 'paid') {
               obUpdates['settledAt'] = Timestamp.fromDate(now);
             }
-            await obRef.update(obUpdates);
+            tx.update(obSnap.reference, obUpdates);
           }
-        }
+
+          final payment = PaymentModel(
+            id: docRef.id,
+            organizationId: orgId,
+            branchId: branchId,
+            memberId: memberId,
+            memberName: memberName,
+            amount: amount,
+            method: PaymentMethod.cash,
+            status: PaymentStatus.approved,
+            allocations: allocations,
+            receiptUrl: null,
+            notes: notes,
+            verifiedBy: recordedBy,
+            verifiedAt: now,
+            createdAt: now,
+            meetingId: meetingId,
+          );
+
+          final firestoreData = payment.toFirestore();
+          firestoreData['paymentReference'] = paymentReference;
+          firestoreData['receiptId'] = receiptId;
+          firestoreData['receiptNumber'] = receiptNumber;
+
+          tx.set(docRef, firestoreData);
+          tx.set(receiptDocRef, {
+            'organizationId': orgId,
+            'branchId': ?branchId,
+            'receiptNumber': receiptNumber,
+            'paymentId': docRef.id,
+            'paymentReference': paymentReference,
+            'memberId': memberId,
+            'memberName': memberName ?? 'Member',
+            'amount': amount,
+            'method': 'cash',
+            'paymentDate': Timestamp.fromDate(now),
+            'allocatedObligations': allocations.map((a) => a.toMap()).toList(),
+            'createdAt': Timestamp.fromDate(now),
+          });
+        });
 
         return CashPaymentResult(
           paymentId: paymentReference,
@@ -310,72 +402,69 @@ class CloudFunctionPaymentService implements PaymentService {
     String? notes,
     String? meetingId,
   }) async {
+    final ctx = await _resolveMemberContext(memberId, fallbackName: memberName);
+    final orgId = ctx['organizationId'] ?? '';
+    final branchId = ctx['branchId'];
+    final resolvedMemberName = ctx['memberName'];
+
     try {
       final callable = _functions.httpsCallable('submitBankTransfer');
       final response = await callable.call({
         'memberId': memberId,
-        'memberName': ?memberName,
+        'memberName': ?resolvedMemberName,
         'obligationIds': obligationIds,
         'amount': amount,
         'transferReference': transferReference,
         'bankName': bankName,
         'receiptUrl': receiptUrl,
         'notes': notes,
+        'organizationId': orgId,
+        'branchId': ?branchId,
         'meetingId': ?meetingId,
       });
 
       final data = response.data as Map<String, dynamic>;
       return BankTransferResult(paymentId: data['paymentId'] ?? '');
-    } catch (_) {
-      // Fallback: write directly to Firestore so the user's payment is saved and can be verified by the treasurer
+    } catch (fnError) {
+      if (!_shouldFallbackToFirestore(fnError)) {
+        if (fnError is FirebaseFunctionsException) {
+          throw PaymentException(fnError.message ?? 'Failed to submit bank transfer');
+        }
+        throw PaymentException('Failed to submit bank transfer: $fnError');
+      }
+
+      // Fallback when Cloud Function is unavailable
       try {
         final now = DateTime.now();
-        final allocations = obligationIds
-            .map((id) => PaymentAllocationModel(
-                  obligationId: id,
-                  amount: amount /
-                      (obligationIds.isNotEmpty ? obligationIds.length : 1),
-                ))
-            .toList();
-
-        // Resolve member name if not provided
-        String? resolvedMemberName = memberName;
-        if (resolvedMemberName == null || resolvedMemberName.isEmpty) {
-          try {
-            final memDoc = await FirebaseFirestore.instance
-                .collection('members')
-                .doc(memberId)
-                .get();
-            if (memDoc.exists) {
-              resolvedMemberName = memDoc.data()?['fullName'] as String?;
-            } else {
-              final memByUid = await FirebaseFirestore.instance
-                  .collection('members')
-                  .where('userId', isEqualTo: memberId)
-                  .limit(1)
-                  .get();
-              if (memByUid.docs.isNotEmpty) {
-                resolvedMemberName =
-                    memByUid.docs.first.data()['fullName'] as String?;
-              } else {
-                final userDoc = await FirebaseFirestore.instance
-                    .collection('users')
-                    .doc(memberId)
-                    .get();
-                if (userDoc.exists) {
-                  resolvedMemberName =
-                      userDoc.data()?['displayName'] as String?;
-                }
-              }
-            }
-          } catch (_) {
-            // Ignore resolution error and proceed with write
-          }
+        double remaining = amount;
+        final allocations = <PaymentAllocationModel>[];
+        for (final obId in obligationIds) {
+          if (remaining <= 0.001) break;
+          final obSnap =
+              await _firestore.collection('obligations').doc(obId).get();
+          if (!obSnap.exists) continue;
+          final obData = obSnap.data() ?? {};
+          final totalAmount = (obData['amount'] as num?)?.toDouble() ?? 0.0;
+          final currentPaid = (obData['paidAmount'] as num?)?.toDouble() ?? 0.0;
+          final currentOutstanding = obData['outstandingBalance'] != null
+              ? ((obData['outstandingBalance'] as num).toDouble())
+                  .clamp(0.0, double.infinity)
+              : (totalAmount - currentPaid).clamp(0.0, double.infinity);
+          if (currentOutstanding <= 0.001) continue;
+          final allocAmount =
+              remaining < currentOutstanding ? remaining : currentOutstanding;
+          remaining -= allocAmount;
+          allocations.add(PaymentAllocationModel(
+            obligationId: obId,
+            amount: allocAmount,
+          ));
         }
 
-        final docRef = FirebaseFirestore.instance.collection('payments').doc();
+        final docRef = _firestore.collection('payments').doc();
         final payment = PaymentModel(
           id: docRef.id,
+          organizationId: orgId,
+          branchId: branchId,
           memberId: memberId,
           memberName: resolvedMemberName,
           amount: amount,
@@ -425,71 +514,107 @@ class CloudFunctionPaymentService implements PaymentService {
         paymentId: data['paymentId'] ?? paymentId,
         receiptId: data['receiptId'],
       );
-    } catch (_) {
-      // Direct Firestore fallback
+    } catch (fnError) {
+      if (!_shouldFallbackToFirestore(fnError)) {
+        if (fnError is FirebaseFunctionsException) {
+          throw PaymentException(fnError.message ?? 'Payment verification failed');
+        }
+        throw PaymentException('Payment verification failed: $fnError');
+      }
+
+      // Direct Firestore transactional fallback
       try {
         final isApproved = action == 'approve';
         final now = DateTime.now();
-        final paymentRef =
-            FirebaseFirestore.instance.collection('payments').doc(paymentId);
-        final paymentSnap = await paymentRef.get();
-        final paymentData = paymentSnap.data() ?? {};
-
-        final newStatus =
-            isApproved ? PaymentStatus.approved : PaymentStatus.rejected;
-        final receiptId =
-            isApproved ? 'RCP-${paymentId.substring(0, 6).toUpperCase()}' : null;
+        final paymentRef = _firestore.collection('payments').doc(paymentId);
+        final receiptId = isApproved ? 'RCP-${_shortCode(paymentId)}' : null;
         final receiptNumber =
             isApproved ? 'REC-${now.millisecondsSinceEpoch}' : null;
 
-        final updates = <String, dynamic>{
-          'status': newStatus.name,
-          'verifiedBy': verifiedBy,
-          'verifiedAt': Timestamp.fromDate(now),
-        };
-        if (receiptId != null) updates['receiptId'] = receiptId;
-        if (receiptNumber != null) updates['receiptNumber'] = receiptNumber;
-        if (notes != null && notes.isNotEmpty) updates['notes'] = notes;
+        await _firestore.runTransaction((tx) async {
+          final paymentSnap = await tx.get(paymentRef);
+          if (!paymentSnap.exists) {
+            throw PaymentException('Payment not found');
+          }
+          final paymentData = paymentSnap.data() ?? {};
+          if (paymentData['status'] != PaymentStatus.pending.name) {
+            throw PaymentException(
+                'Payment is already ${paymentData['status']}');
+          }
 
-        await paymentRef.update(updates);
+          final newStatus =
+              isApproved ? PaymentStatus.approved : PaymentStatus.rejected;
 
-        // If approved, update obligation statuses
-        if (isApproved) {
-          final allocations = (paymentData['allocations'] as List?) ?? [];
-          for (final alloc in allocations) {
-            final obId = alloc['obligationId'] as String?;
-            final allocAmount = (alloc['amount'] as num?)?.toDouble() ?? 0.0;
-            if (obId != null && obId.isNotEmpty) {
-              final obRef = FirebaseFirestore.instance
-                  .collection('obligations')
-                  .doc(obId);
-              final obSnap = await obRef.get();
-              if (obSnap.exists) {
-                final obData = obSnap.data() ?? {};
-                final currentPaid =
-                    (obData['paidAmount'] as num?)?.toDouble() ?? 0.0;
-                final totalAmount =
-                    (obData['amount'] as num?)?.toDouble() ?? 0.0;
-                final newPaid = currentPaid + allocAmount;
-                final newObStatus = newPaid >= totalAmount
-                    ? 'paid'
-                    : (newPaid > 0 ? 'partial' : 'unpaid');
-                final newOutstanding =
-                    (totalAmount - newPaid).clamp(0.0, double.infinity);
-                final obUpdates = <String, dynamic>{
-                  'paidAmount': newPaid,
-                  'outstandingBalance': newOutstanding,
-                  'status': newObStatus,
-                  'updatedAt': Timestamp.fromDate(now),
-                };
-                if (newObStatus == 'paid') {
-                  obUpdates['settledAt'] = Timestamp.fromDate(now);
-                }
-                await obRef.update(obUpdates);
+          final rawAllocations = (paymentData['allocations'] as List?) ?? [];
+          final obSnaps = <DocumentSnapshot>[];
+          final obAmounts = <double>[];
+          if (isApproved) {
+            for (final alloc in rawAllocations) {
+              final obId = alloc['obligationId'] as String?;
+              final allocAmount = (alloc['amount'] as num?)?.toDouble() ?? 0.0;
+              if (obId != null && obId.isNotEmpty && allocAmount > 0) {
+                obSnaps.add(
+                    await tx.get(_firestore.collection('obligations').doc(obId)));
+                obAmounts.add(allocAmount);
               }
             }
           }
-        }
+
+          final updates = <String, dynamic>{
+            'status': newStatus.name,
+            'verifiedBy': verifiedBy,
+            'verifiedAt': Timestamp.fromDate(now),
+          };
+          if (receiptId != null) updates['receiptId'] = receiptId;
+          if (receiptNumber != null) updates['receiptNumber'] = receiptNumber;
+          if (notes != null && notes.isNotEmpty) updates['notes'] = notes;
+
+          tx.update(paymentRef, updates);
+
+          if (isApproved) {
+            for (var i = 0; i < obSnaps.length; i++) {
+              final obSnap = obSnaps[i];
+              if (!obSnap.exists) continue;
+              final obData = (obSnap.data() as Map<String, dynamic>?) ?? {};
+              final currentPaid =
+                  (obData['paidAmount'] as num?)?.toDouble() ?? 0.0;
+              final totalAmount = (obData['amount'] as num?)?.toDouble() ?? 0.0;
+              final newPaid = currentPaid + obAmounts[i];
+              final newOutstanding =
+                  (totalAmount - newPaid).clamp(0.0, double.infinity);
+              final newObStatus = newOutstanding <= 0.01
+                  ? 'paid'
+                  : (newPaid > 0 ? 'partial' : 'unpaid');
+              final obUpdates = <String, dynamic>{
+                'paidAmount': newPaid,
+                'outstandingBalance': newOutstanding,
+                'status': newObStatus,
+                'updatedAt': Timestamp.fromDate(now),
+              };
+              if (newObStatus == 'paid') {
+                obUpdates['settledAt'] = Timestamp.fromDate(now);
+              }
+              tx.update(obSnap.reference, obUpdates);
+            }
+
+            final receiptDocRef = _firestore.collection('receipts').doc();
+            tx.set(receiptDocRef, {
+              'organizationId': paymentData['organizationId'] ?? '',
+              if (paymentData['branchId'] != null)
+                'branchId': paymentData['branchId'],
+              'receiptNumber': receiptNumber,
+              'paymentId': paymentId,
+              'paymentReference': paymentData['paymentReference'] ?? paymentId,
+              'memberId': paymentData['memberId'] ?? '',
+              'memberName': paymentData['memberName'] ?? 'Member',
+              'amount': (paymentData['amount'] as num?)?.toDouble() ?? 0.0,
+              'method': paymentData['method'] ?? PaymentMethod.bankTransfer.name,
+              'paymentDate': Timestamp.fromDate(now),
+              'allocatedObligations': rawAllocations,
+              'createdAt': Timestamp.fromDate(now),
+            });
+          }
+        });
 
         return VerifyPaymentResult(
           success: true,
@@ -497,6 +622,7 @@ class CloudFunctionPaymentService implements PaymentService {
           receiptId: receiptId,
         );
       } catch (e) {
+        if (e is PaymentException) rethrow;
         throw PaymentException('Payment verification failed: $e');
       }
     }

@@ -12,11 +12,15 @@ class ExpenseRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<ExpenseModel>> getExpenses() {
+  Stream<List<ExpenseModel>> getExpenses({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
+    Query query = _collection;
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map(
@@ -27,12 +31,16 @@ class ExpenseRepository {
         .handleError((_) => <ExpenseModel>[]);
   }
 
-  Stream<List<ExpenseModel>> getPendingExpenses() {
+  Stream<List<ExpenseModel>> getPendingExpenses({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .where('status', isEqualTo: ExpenseStatus.pendingApproval.name)
+    Query query = _collection
+        .where('status', isEqualTo: ExpenseStatus.pendingApproval.name);
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .snapshots()
         .map(
           (snapshot) {
@@ -46,12 +54,16 @@ class ExpenseRepository {
         .handleError((_) => <ExpenseModel>[]);
   }
 
-  Stream<List<ExpenseModel>> getApprovedExpenses() {
+  Stream<List<ExpenseModel>> getApprovedExpenses({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .where('status', isEqualTo: ExpenseStatus.approved.name)
+    Query query =
+        _collection.where('status', isEqualTo: ExpenseStatus.approved.name);
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .snapshots()
         .map(
           (snapshot) {
@@ -67,14 +79,19 @@ class ExpenseRepository {
 
   Stream<List<ExpenseModel>> getExpensesByDateRange(
     DateTime start,
-    DateTime end,
-  ) {
+    DateTime end, {
+    String? organizationId,
+  }) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
+    Query query = _collection
         .where('expenseDate', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
-        .where('expenseDate', isLessThanOrEqualTo: Timestamp.fromDate(end))
+        .where('expenseDate', isLessThanOrEqualTo: Timestamp.fromDate(end));
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('expenseDate', descending: true)
         .snapshots()
         .map(
@@ -122,13 +139,17 @@ class ExpenseRepository {
   }
 
   Future<void> updateExpense(ExpenseModel expense) async {
+    final existing = await getExpenseById(expense.id);
+    if (existing != null && existing.status == ExpenseStatus.approved) {
+      throw Exception('Approved expenses cannot be edited.');
+    }
     await _collection
         .doc(expense.id)
         .update(expense.copyWith(updatedAt: DateTime.now()).toFirestore());
   }
 
-  /// Records an approval from an executive (President, Financial Secretary, or Secretary).
-  /// When all 3 required roles have approved, the expense automatically transitions to `approved`.
+  /// Records an approval from an executive (President, Financial Secretary, or Secretary)
+  /// atomically inside a transaction. When all 3 required roles have approved, transitions to `approved`.
   Future<void> approveExpense({
     required String expenseId,
     required UserRole role,
@@ -143,33 +164,41 @@ class ExpenseRepository {
     }
 
     final docRef = _collection.doc(expenseId);
-    final doc = await docRef.get();
-    if (!doc.exists) {
-      throw Exception('Expense record not found.');
-    }
-
-    final current = ExpenseModel.fromFirestore(doc);
-    if (current.status == ExpenseStatus.rejected) {
-      throw Exception('Cannot approve a rejected expense.');
-    }
-
-    final updatedApprovals = Map<String, dynamic>.from(current.approvals);
-    updatedApprovals[key] = {
-      'approved': true,
-      'by': userId,
-      'byName': userName,
-      'role': role.name,
-      'at': Timestamp.fromDate(DateTime.now()),
-    };
-
-    final tempExpense = current.copyWith(approvals: updatedApprovals);
-    final isNowFullyApproved = tempExpense.isFullyApproved;
+    late ExpenseModel current;
+    var isNowFullyApproved = false;
     final now = DateTime.now();
 
-    await docRef.update({
-      'approvals': updatedApprovals,
-      if (isNowFullyApproved) 'status': ExpenseStatus.approved.name,
-      'updatedAt': Timestamp.fromDate(now),
+    await _firestore.runTransaction((tx) async {
+      final doc = await tx.get(docRef);
+      if (!doc.exists) {
+        throw Exception('Expense record not found.');
+      }
+
+      current = ExpenseModel.fromFirestore(doc);
+      if (current.status == ExpenseStatus.rejected) {
+        throw Exception('Cannot approve a rejected expense.');
+      }
+      if (current.status == ExpenseStatus.approved) {
+        return;
+      }
+
+      final updatedApprovals = Map<String, dynamic>.from(current.approvals);
+      updatedApprovals[key] = {
+        'approved': true,
+        'by': userId,
+        'byName': userName,
+        'role': role.name,
+        'at': Timestamp.fromDate(now),
+      };
+
+      final tempExpense = current.copyWith(approvals: updatedApprovals);
+      isNowFullyApproved = tempExpense.isFullyApproved;
+
+      tx.update(docRef, {
+        'approvals': updatedApprovals,
+        if (isNowFullyApproved) 'status': ExpenseStatus.approved.name,
+        'updatedAt': Timestamp.fromDate(now),
+      });
     });
 
     if (isNowFullyApproved) {
@@ -199,6 +228,10 @@ class ExpenseRepository {
     required String userName,
     required String reason,
   }) async {
+    final existing = await getExpenseById(expenseId);
+    if (existing != null && existing.status == ExpenseStatus.approved) {
+      throw Exception('Cannot reject an already approved expense.');
+    }
     final now = DateTime.now();
     await _collection.doc(expenseId).update({
       'status': ExpenseStatus.rejected.name,
@@ -210,6 +243,10 @@ class ExpenseRepository {
   }
 
   Future<void> deleteExpense(String id) async {
+    final existing = await getExpenseById(id);
+    if (existing != null && existing.status == ExpenseStatus.approved) {
+      throw Exception('Approved financial records are immutable and cannot be deleted.');
+    }
     await _collection.doc(id).delete();
   }
 }

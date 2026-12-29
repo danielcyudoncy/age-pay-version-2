@@ -11,17 +11,21 @@ class LevyRepository {
 
   CollectionReference get _collection => _firestore.collection(collection);
 
-  Stream<List<LevyModel>> getActiveLevies() {
-    return getAllLevies().map(
+  Stream<List<LevyModel>> getActiveLevies({String? organizationId}) {
+    return getAllLevies(organizationId: organizationId).map(
       (levies) => levies.where((l) => l.isActive).toList(),
     );
   }
 
-  Stream<List<LevyModel>> getAllLevies() {
+  Stream<List<LevyModel>> getAllLevies({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection.snapshots().map(
+    Query query = _collection;
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query.snapshots().map(
       (snapshot) {
         final list = snapshot.docs
             .map((doc) => LevyModel.fromFirestore(doc))

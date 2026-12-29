@@ -28,12 +28,15 @@ class PaymentRepository {
         .handleError((_) => <PaymentModel>[]);
   }
 
-  Stream<List<PaymentModel>> getPendingPayments() {
+  Stream<List<PaymentModel>> getPendingPayments({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
-        .where('status', isEqualTo: PaymentStatus.pending.name)
+    Query query = _collection.where('status', isEqualTo: PaymentStatus.pending.name);
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map(
@@ -82,11 +85,15 @@ class PaymentRepository {
     });
   }
 
-  Stream<List<PaymentModel>> getAllPayments() {
+  Stream<List<PaymentModel>> getAllPayments({String? organizationId}) {
     if (FirebaseAuth.instance.currentUser == null) {
       return const Stream.empty();
     }
-    return _collection
+    Query query = _collection;
+    if (organizationId != null && organizationId.isNotEmpty) {
+      query = query.where('organizationId', isEqualTo: organizationId);
+    }
+    return query
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map(

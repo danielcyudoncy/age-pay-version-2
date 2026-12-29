@@ -17,6 +17,11 @@ class SystemResetService {
     final collectionsToWipe = [
       'organizations',
       'branches',
+      'license_payments',
+      'fiscal_periods',
+      'national_remittances',
+      'cash_handovers',
+      'calls',
       'payments',
       'expenses',
       'obligations',

@@ -25,14 +25,19 @@ class MemberCallButton extends ConsumerWidget {
 
     if (isSelf) return const SizedBox.shrink();
 
-    // In a multi-tenant association, members call within their organization & branch
+    // In a multi-tenant association, members only call within their own organization & branch
+    final sameOrg = currentUser != null &&
+        (currentUser.organizationId.isEmpty ||
+            (member.organizationId ?? '').isEmpty ||
+            currentUser.organizationId == member.organizationId);
     final canCall = currentUser != null &&
+        sameOrg &&
         (currentUser.branchId == null ||
-         currentUser.branchId!.isEmpty ||
-         member.branchId == null ||
-         member.branchId!.isEmpty ||
-         currentUser.branchId == member.branchId ||
-         currentUser.nationalRole != null);
+            currentUser.branchId!.isEmpty ||
+            member.branchId == null ||
+            member.branchId!.isEmpty ||
+            currentUser.branchId == member.branchId ||
+            currentUser.nationalRole != null);
 
     if (!canCall) return const SizedBox.shrink();
 

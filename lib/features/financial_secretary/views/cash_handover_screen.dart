@@ -153,7 +153,9 @@ class _CashHandoverScreenState extends ConsumerState<CashHandoverScreen> {
                           );
                         }
                       } finally {
-                        setDialogState(() => _isSubmitting = false);
+                        if (ctx.mounted) {
+                          setDialogState(() => _isSubmitting = false);
+                        }
                       }
                     },
               style: ElevatedButton.styleFrom(
@@ -182,13 +184,18 @@ class _CashHandoverScreenState extends ConsumerState<CashHandoverScreen> {
     final handoversAsync = ref.watch(cashHandoversStreamProvider);
 
     final cashCollected = dashboardAsync.valueOrNull?.cashCollected ?? 0.0;
+    final handedOverTotal = (handoversAsync.valueOrNull ?? [])
+        .where((h) => h.status != CashHandoverStatus.rejected)
+        .fold<double>(0.0, (sum, h) => sum + h.amount);
+    final cashInHand =
+        (cashCollected - handedOverTotal).clamp(0.0, double.infinity);
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cash Handover Vouchers'),
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showInitiateDialog(cashCollected),
+        onPressed: () => _showInitiateDialog(cashInHand),
         backgroundColor: AppTheme.primary(context),
         icon: const Icon(Icons.sync_alt, color: Colors.white),
         label: const Text('Handover to Treasurer', style: TextStyle(color: Colors.white)),

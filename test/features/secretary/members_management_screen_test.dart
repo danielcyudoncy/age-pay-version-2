@@ -26,10 +26,11 @@ class _MockMemberRepository implements MemberRepository {
   _MockMemberRepository(this.members);
 
   @override
-  Stream<List<MemberModel>> getAllMembers() => Stream.value(members);
+  Stream<List<MemberModel>> getAllMembers({String? organizationId}) =>
+      Stream.value(members);
 
   @override
-  Stream<List<MemberModel>> getMembers() =>
+  Stream<List<MemberModel>> getMembers({String? organizationId}) =>
       Stream.value(members.where((m) => m.isActive).toList());
 
   @override
