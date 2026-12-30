@@ -331,6 +331,119 @@ void main() {
       await tester.tap(find.text('Copy Summary for Secretary Minutes'));
       await tester.pump();
       expect(find.text('Sitting disclosure copied! The General Secretary can paste this into the official minutes.'), findsOneWidget);
+      expect(find.text('Share'), findsOneWidget);
+    });
+
+    test('sittingCollectionSummaryProvider separates pending transfers from verified total', () async {
+      final pendingTransfer = PaymentModel(
+        id: 'pay-pending',
+        memberId: 'mem-2',
+        memberName: 'Dr. Ngozi Eze',
+        amount: 12000,
+        method: PaymentMethod.bankTransfer,
+        status: PaymentStatus.pending,
+        allocations: const [],
+        createdAt: DateTime(today.year, today.month, today.day, 15, 0),
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          allPaymentsStreamProvider.overrideWith(
+            (ref) => Stream.value([paymentTodayCash, pendingTransfer]),
+          ),
+          allObligationsProvider.overrideWith(
+            (ref) => Stream.value([obligationDues]),
+          ),
+          membersStreamProvider.overrideWith(
+            (ref) => Stream.value([memberA, memberB]),
+          ),
+          meetingsStreamProvider.overrideWith(
+            (ref) => Stream.value([testMeeting]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(allPaymentsStreamProvider.future);
+      await container.read(allObligationsProvider.future);
+      await container.read(membersStreamProvider.future);
+      await container.read(meetingsStreamProvider.future);
+
+      final summary = container.read(sittingCollectionSummaryProvider).value!;
+      expect(summary.totalCollected, equals(15000.0));
+      expect(summary.totalTransactions, equals(1));
+      expect(summary.pendingCount, equals(1));
+      expect(summary.pendingTotal, equals(12000.0));
+      expect(summary.pendingContributors.first.memberName, equals('Dr. Ngozi Eze'));
+
+      final text = summary.generateMinutesDisclosureText();
+      expect(text, contains('Pending Verification (Excluded from Total): ₦12,000'));
+      expect(text, contains('Dr. Ngozi Eze — ₦12,000 (Transfer, Pending)'));
+    });
+
+    testWidgets('SittingReadoutSheet labels online payments as Online and shows pending section',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      final onlinePayment = PaymentModel(
+        id: 'pay-online',
+        memberId: 'mem-1',
+        memberName: 'Chief Emeka Okonkwo',
+        amount: 20000,
+        method: PaymentMethod.online,
+        status: PaymentStatus.approved,
+        allocations: const [],
+        createdAt: DateTime(today.year, today.month, today.day, 14, 0),
+      );
+      final pendingTransfer = PaymentModel(
+        id: 'pay-pending',
+        memberId: 'mem-2',
+        memberName: 'Dr. Ngozi Eze',
+        amount: 12000,
+        method: PaymentMethod.bankTransfer,
+        status: PaymentStatus.pending,
+        allocations: const [],
+        createdAt: DateTime(today.year, today.month, today.day, 15, 0),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            allPaymentsStreamProvider.overrideWith(
+              (ref) => Stream.value([onlinePayment, pendingTransfer]),
+            ),
+            allObligationsProvider.overrideWith(
+              (ref) => Stream.value([obligationDues]),
+            ),
+            membersStreamProvider.overrideWith(
+              (ref) => Stream.value([memberA, memberB]),
+            ),
+            meetingsStreamProvider.overrideWith(
+              (ref) => Stream.value([testMeeting]),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => SittingReadoutSheet.show(context),
+                  child: const Text('Open Sheet'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open Sheet'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Online •'), findsOneWidget);
+      expect(find.textContaining('Pending Verification (1)'), findsOneWidget);
+      expect(find.text('₦12,000'), findsOneWidget);
     });
   });
 }

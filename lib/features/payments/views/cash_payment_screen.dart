@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:cls/core/constants/enums.dart';
+import 'package:cls/features/financial_secretary/views/batch_cash_collection_screen.dart';
 import 'package:cls/features/members/models/member_model.dart';
 import 'package:cls/features/obligations/models/obligation_model.dart';
 import 'package:cls/features/payments/controllers/offline_payment_provider.dart';
@@ -42,16 +43,24 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
   String _searchQuery = '';
   Timer? _debounce;
 
+  void _restorePrefilledFields() {
+    if (widget.initialAmount != null && widget.initialAmount! > 0) {
+      _amountController.text = widget.initialAmount!.toStringAsFixed(0);
+    } else {
+      _amountController.clear();
+    }
+    if (widget.meetingTitle != null && widget.meetingTitle!.isNotEmpty) {
+      _notesController.text = 'Sitting Dues: ${widget.meetingTitle}';
+    } else {
+      _notesController.clear();
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _selectedMember = widget.initialMember;
-    if (widget.initialAmount != null && widget.initialAmount! > 0) {
-      _amountController.text = widget.initialAmount!.toStringAsFixed(0);
-    }
-    if (widget.meetingTitle != null && widget.meetingTitle!.isNotEmpty) {
-      _notesController.text = 'Sitting Dues: ${widget.meetingTitle}';
-    }
+    _restorePrefilledFields();
     _amountController.addListener(_onAmountChanged);
   }
 
@@ -104,6 +113,26 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
       appBar: AppBar(
         title: const Text('Record Cash Payment'),
         centerTitle: true,
+        actions: [
+          if (_selectedMember == null)
+            TextButton.icon(
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => BatchCashCollectionScreen(
+                      recordedBy: widget.recordedBy,
+                      meetingId: widget.meetingId,
+                      meetingTitle: widget.meetingTitle,
+                      initialAmount: widget.initialAmount,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.playlist_add_check, size: 18),
+              label: const Text('Batch'),
+            ),
+        ],
       ),
       body: _selectedMember == null
           ? _buildMemberSearch(currency)
@@ -268,7 +297,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                           _searchController.clear();
                         });
                         ref.read(selectedObligationsProvider.notifier).clear();
-                        _amountController.clear();
+                        _restorePrefilledFields();
                       },
                     ),
                   );
@@ -359,8 +388,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                   onPressed: () {
                     setState(() {
                       _selectedMember = null;
-                      _amountController.clear();
-                      _notesController.clear();
+                      _restorePrefilledFields();
                     });
                     ref.read(selectedObligationsProvider.notifier).clear();
                   },
@@ -748,8 +776,7 @@ class _CashPaymentScreenState extends ConsumerState<CashPaymentScreen> {
                     ref.read(selectedObligationsProvider.notifier).clear();
                     setState(() {
                       _selectedMember = null;
-                      _amountController.clear();
-                      _notesController.clear();
+                      _restorePrefilledFields();
                     });
                   },
                   icon: const Icon(Icons.add, size: 18),

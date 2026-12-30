@@ -28,6 +28,7 @@ import 'package:cls/features/expenses/widgets/expense_approval_queue_card.dart';
 import 'package:cls/features/expenses/views/expense_form_screen.dart';
 import 'package:cls/features/calling/views/branch_directory_screen.dart';
 import 'package:cls/features/fiscal_period/views/fiscal_period_screen.dart';
+import 'package:cls/features/financial_secretary/views/batch_cash_collection_screen.dart';
 import 'package:cls/features/financial_secretary/views/cash_handover_screen.dart';
 import 'package:cls/features/national/views/national_remittance_screen.dart';
 import '../controllers/sitting_collection_provider.dart';
@@ -474,7 +475,16 @@ class _HomeTab extends ConsumerWidget {
                   QuickActionButton(
                     icon: Icons.campaign_outlined,
                     label: 'Sitting Readout',
-                    onPressed: () => SittingReadoutSheet.show(context),
+                    onPressed: () {
+                      ref.read(sittingScopeModeProvider.notifier).state =
+                          SittingScopeMode.today;
+                      ref.read(selectedSittingDateProvider.notifier).state =
+                          DateTime.now();
+                      ref
+                          .read(selectedSittingMeetingTitleProvider.notifier)
+                          .state = null;
+                      SittingReadoutSheet.show(context);
+                    },
                   ),
                   QuickActionButton(
                     icon: Icons.point_of_sale,
@@ -484,6 +494,22 @@ class _HomeTab extends ConsumerWidget {
                         context,
                         MaterialPageRoute(
                           builder: (_) => CashPaymentScreen(
+                            recordedBy: user.displayName.isNotEmpty
+                                ? user.displayName
+                                : 'Financial Secretary',
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  QuickActionButton(
+                    icon: Icons.playlist_add_check,
+                    label: 'Batch Cash',
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => BatchCashCollectionScreen(
                             recordedBy: user.displayName.isNotEmpty
                                 ? user.displayName
                                 : 'Financial Secretary',

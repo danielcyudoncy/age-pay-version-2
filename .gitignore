@@ -12,8 +12,9 @@
 .swiftpm/
 migrate_working_dir/
 
-# Environment variables
+# Environment variables & Firebase client config
 .env
+android/app/google-services.json
 
 *.iml
 *.ipr

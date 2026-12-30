@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:cls/core/constants/enums.dart';
 import 'package:cls/core/theme/app_theme.dart';
 import 'package:cls/features/meetings/controllers/meeting_provider.dart';
@@ -127,6 +128,28 @@ class SittingReadoutSheet extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  static String _methodLabel(PaymentMethod method) {
+    switch (method) {
+      case PaymentMethod.cash:
+        return 'Cash';
+      case PaymentMethod.bankTransfer:
+        return 'Bank Transfer';
+      case PaymentMethod.online:
+        return 'Online';
+    }
+  }
+
+  static Color _methodColor(PaymentMethod method) {
+    switch (method) {
+      case PaymentMethod.cash:
+        return Colors.teal;
+      case PaymentMethod.bankTransfer:
+        return Colors.blue;
+      case PaymentMethod.online:
+        return Colors.purple;
+    }
   }
 
   @override
@@ -452,21 +475,19 @@ class SittingReadoutSheet extends ConsumerWidget {
                         separatorBuilder: (_, _) => const Divider(height: 1),
                         itemBuilder: (ctx, index) {
                           final c = model.contributors[index];
-                          final isCash = c.method == PaymentMethod.cash;
+                          final methodColor = _methodColor(c.method);
                           return ListTile(
                             dense: true,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                             leading: CircleAvatar(
                               radius: 13,
-                              backgroundColor: isCash
-                                  ? Colors.teal.withValues(alpha: 0.15)
-                                  : Colors.blue.withValues(alpha: 0.15),
+                              backgroundColor: methodColor.withValues(alpha: 0.15),
                               child: Text(
                                 '${index + 1}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
-                                  color: isCash ? Colors.teal : Colors.blue,
+                                  color: methodColor,
                                 ),
                               ),
                             ),
@@ -475,7 +496,7 @@ class SittingReadoutSheet extends ConsumerWidget {
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                             ),
                             subtitle: Text(
-                              '${isCash ? 'Cash' : 'Bank Transfer'} • ${DateFormat('hh:mm a').format(c.time)}',
+                              '${_methodLabel(c.method)} • ${DateFormat('hh:mm a').format(c.time)}',
                               style: const TextStyle(fontSize: 11),
                             ),
                             trailing: Text(
@@ -483,45 +504,166 @@ class SittingReadoutSheet extends ConsumerWidget {
                               style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.bold,
-                                color: isCash ? Colors.teal : Colors.blue.shade700,
+                                color: c.method == PaymentMethod.cash
+                                    ? Colors.teal
+                                    : (c.method == PaymentMethod.online
+                                        ? Colors.purple.shade700
+                                        : Colors.blue.shade700),
                               ),
                             ),
                           );
                         },
                       ),
                     ),
+                  if (model.pendingContributors.isNotEmpty) ...[
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.hourglass_top_rounded,
+                          size: 16,
+                          color: Colors.amber.shade800,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            'Pending Verification (${model.pendingCount}) • ${currency.format(model.pendingTotal)}',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.amber.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Not included in the verified total above until confirmed.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: Colors.amber.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      constraints: const BoxConstraints(maxHeight: 160),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: model.pendingContributors.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (ctx, index) {
+                          final c = model.pendingContributors[index];
+                          return ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                            leading: CircleAvatar(
+                              radius: 13,
+                              backgroundColor: Colors.amber.withValues(alpha: 0.2),
+                              child: Text(
+                                '${index + 1}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.amber.shade900,
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              c.memberName,
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text(
+                              '${_methodLabel(c.method)} • Pending • ${DateFormat('hh:mm a').format(c.time)}',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                            trailing: Text(
+                              currency.format(c.amount),
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.amber.shade900,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 20),
 
                   // Bottom Action Buttons
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary(context),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      icon: const Icon(Icons.copy_all, size: 20),
-                      label: const Text(
-                        'Copy Summary for Secretary Minutes',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-                      ),
-                      onPressed: () {
-                        Clipboard.setData(
-                          ClipboardData(text: model.generateMinutesDisclosureText()),
-                        );
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            backgroundColor: Colors.green,
-                            content: Text(
-                              'Sitting disclosure copied! The General Secretary can paste this into the official minutes.',
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 3,
+                        child: SizedBox(
+                          height: 48,
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.primary(context),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                             ),
-                            duration: Duration(seconds: 3),
+                            icon: const Icon(Icons.copy_all, size: 20),
+                            label: const Text(
+                              'Copy Summary for Secretary Minutes',
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            onPressed: () {
+                              Clipboard.setData(
+                                ClipboardData(text: model.generateMinutesDisclosureText()),
+                              );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  backgroundColor: Colors.green,
+                                  content: Text(
+                                    'Sitting disclosure copied! The General Secretary can paste this into the official minutes.',
+                                  ),
+                                  duration: Duration(seconds: 3),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 1,
+                        child: SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            style: OutlinedButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            onPressed: () {
+                              Share.share(
+                                model.generateMinutesDisclosureText(),
+                                subject: model.meetingTitle != null && model.meetingTitle!.isNotEmpty
+                                    ? 'Sitting Disclosure — ${model.meetingTitle}'
+                                    : 'Sitting Financial Disclosure',
+                              );
+                            },
+                            child: const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.share, size: 18),
+                                Text('Share', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
 
                   if (model.cashCollected > 0) ...[

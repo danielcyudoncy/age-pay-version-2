@@ -1642,7 +1642,108 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
     MeetingModel meeting,
     dynamic user,
   ) {
-    if (!meeting.hasSittingDues) return const SizedBox.shrink();
+    final effectiveRole = (user?.nationalRole != null)
+        ? user!.nationalRole!
+        : user?.role;
+    final canManageFinancials = user != null &&
+        (effectiveRole == UserRole.financialSecretary ||
+            effectiveRole == UserRole.treasurer ||
+            effectiveRole == UserRole.president ||
+            effectiveRole == UserRole.secretary ||
+            user.role == UserRole.superAdmin);
+
+    if (!meeting.hasSittingDues) {
+      if (!canManageFinancials) return const SizedBox.shrink();
+      return Container(
+        margin: const EdgeInsets.only(bottom: 16),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.teal.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.teal.withValues(alpha: 0.25)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.payments_outlined,
+                  size: 18,
+                  color: AppTheme.statusColor(context, Colors.teal),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Meeting Collections',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.statusColor(context, Colors.teal),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.teal.shade800,
+                      side: BorderSide(color: Colors.teal.shade300),
+                    ),
+                    icon: const Icon(Icons.campaign_outlined, size: 16),
+                    label: const Text(
+                      'Sitting Readout',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: () {
+                      ref.read(sittingScopeModeProvider.notifier).state =
+                          SittingScopeMode.customDate;
+                      ref.read(selectedSittingDateProvider.notifier).state =
+                          meeting.meetingDate;
+                      ref
+                          .read(selectedSittingMeetingTitleProvider.notifier)
+                          .state = meeting.title;
+                      SittingReadoutSheet.show(context);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.teal.shade800,
+                      side: BorderSide(color: Colors.teal.shade300),
+                    ),
+                    icon: const Icon(Icons.point_of_sale, size: 16),
+                    label: const Text(
+                      'Collect Cash',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CashPaymentScreen(
+                            recordedBy:
+                                user?.displayName ?? 'Financial Secretary',
+                            meetingId: meeting.id,
+                            meetingTitle: meeting.title,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
 
     final currency = NumberFormat.currency(symbol: '₦', decimalDigits: 0);
     final uid = user?.uid ?? '';
@@ -1658,16 +1759,6 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
 
     final isOpen = meeting.isSittingDuesWindowOpen();
     final isUpcoming = meeting.isSittingDuesUpcoming();
-
-    final effectiveRole = (user?.nationalRole != null)
-        ? user!.nationalRole!
-        : user?.role;
-    final canManageFinancials = user != null &&
-        (effectiveRole == UserRole.financialSecretary ||
-            effectiveRole == UserRole.treasurer ||
-            effectiveRole == UserRole.president ||
-            effectiveRole == UserRole.secretary ||
-            user.role == UserRole.superAdmin);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),

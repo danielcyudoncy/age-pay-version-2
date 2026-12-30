@@ -108,12 +108,34 @@ final sittingCollectionSummaryProvider =
     double cashCollected = 0.0;
     double bankCollected = 0.0;
     double onlineCollected = 0.0;
+    double pendingTotal = 0.0;
     final uniqueMemberIds = <String>{};
     final levyTotals = <String, double>{};
     final levyCounts = <String, int>{};
     final contributors = <SittingContributor>[];
+    final pendingContributors = <SittingContributor>[];
 
     for (final p in sittingPayments) {
+      final resolvedName = memberMap[p.memberId] ??
+          (p.memberName?.isNotEmpty == true
+              ? p.memberName!
+              : 'Member (${p.memberId.substring(0, p.memberId.length.clamp(0, 6))})');
+
+      if (p.status == PaymentStatus.pending) {
+        pendingTotal += p.amount;
+        pendingContributors.add(
+          SittingContributor(
+            memberId: p.memberId,
+            memberName: resolvedName,
+            amount: p.amount,
+            method: p.method,
+            time: p.createdAt,
+            notes: p.notes,
+          ),
+        );
+        continue;
+      }
+
       if (p.status != PaymentStatus.approved) continue;
 
       totalCollected += p.amount;
@@ -155,9 +177,6 @@ final sittingCollectionSummaryProvider =
         levyCounts[title] = (levyCounts[title] ?? 0) + 1;
       }
 
-      final resolvedName = memberMap[p.memberId] ??
-          (p.memberName?.isNotEmpty == true ? p.memberName! : 'Member (${p.memberId.substring(0, p.memberId.length.clamp(0, 6))})');
-
       contributors.add(
         SittingContributor(
           memberId: p.memberId,
@@ -172,6 +191,7 @@ final sittingCollectionSummaryProvider =
 
     // Sort contributors descending by amount
     contributors.sort((a, b) => b.amount.compareTo(a.amount));
+    pendingContributors.sort((a, b) => b.amount.compareTo(a.amount));
 
     final levyBreakdowns = levyTotals.entries.map((e) {
       return SittingLevyBreakdown(
@@ -193,6 +213,9 @@ final sittingCollectionSummaryProvider =
       uniqueContributorsCount: uniqueMemberIds.length,
       levyBreakdowns: levyBreakdowns,
       contributors: contributors,
+      pendingTotal: pendingTotal,
+      pendingCount: pendingContributors.length,
+      pendingContributors: pendingContributors,
       rawPayments: sittingPayments,
     );
 

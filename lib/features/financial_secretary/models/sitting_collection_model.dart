@@ -46,6 +46,9 @@ class SittingCollectionModel {
   final int uniqueContributorsCount;
   final List<SittingLevyBreakdown> levyBreakdowns;
   final List<SittingContributor> contributors;
+  final double pendingTotal;
+  final int pendingCount;
+  final List<SittingContributor> pendingContributors;
   final List<PaymentModel> rawPayments;
 
   const SittingCollectionModel({
@@ -59,6 +62,9 @@ class SittingCollectionModel {
     required this.uniqueContributorsCount,
     required this.levyBreakdowns,
     required this.contributors,
+    this.pendingTotal = 0.0,
+    this.pendingCount = 0,
+    this.pendingContributors = const [],
     required this.rawPayments,
   });
 
@@ -75,6 +81,9 @@ class SittingCollectionModel {
       uniqueContributorsCount: 0,
       levyBreakdowns: const [],
       contributors: const [],
+      pendingTotal: 0.0,
+      pendingCount: 0,
+      pendingContributors: const [],
       rawPayments: const [],
     );
   }
@@ -117,6 +126,18 @@ class SittingCollectionModel {
             ? 'Cash'
             : (c.method == PaymentMethod.bankTransfer ? 'Transfer' : 'Online');
         buffer.writeln('  ${i + 1}. ${c.memberName} — ${currency.format(c.amount)} ($methodLabel)');
+      }
+      buffer.writeln();
+    }
+
+    if (pendingContributors.isNotEmpty) {
+      buffer.writeln('Pending Verification (Excluded from Total): ${currency.format(pendingTotal)} ($pendingCount payment${pendingCount == 1 ? '' : 's'})');
+      for (int i = 0; i < pendingContributors.length; i++) {
+        final c = pendingContributors[i];
+        final methodLabel = c.method == PaymentMethod.cash
+            ? 'Cash'
+            : (c.method == PaymentMethod.bankTransfer ? 'Transfer' : 'Online');
+        buffer.writeln('  ${i + 1}. ${c.memberName} — ${currency.format(c.amount)} ($methodLabel, Pending)');
       }
       buffer.writeln();
     }
